@@ -1,0 +1,234 @@
+import { useEffect, useRef, useState } from "react"
+import {
+  ArrowUpIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  HardDriveIcon,
+} from "lucide-react"
+
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { FieldError } from "@/components/ui/field"
+import { Separator } from "@/components/ui/separator"
+import {
+  destinationIssue,
+  destinationService,
+  type DestinationVolume,
+  type DownloadDestination,
+  type FolderListing,
+} from "@/lib/destinations"
+import { formatSize, type DemoFile } from "@/lib/downloads"
+
+type Location =
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "volumes"; volumes: readonly DestinationVolume[] }
+  | { kind: "folder"; listing: FolderListing }
+
+export function DestinationPicker({
+  file,
+  initialFolderId,
+  onSelect,
+  onCancel,
+}: {
+  file: DemoFile
+  initialFolderId: string | null
+  onSelect: (destination: DownloadDestination) => void
+  onCancel: () => void
+}) {
+  const request = useRef(0)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [navigation, setNavigation] = useState({ folderId: initialFolderId })
+  const [location, setLocation] = useState<Location>({ kind: "loading" })
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const listing = location.kind === "folder" ? location.listing : null
+  const issue =
+    listing && destinationIssue(listing.folder, listing.volume, file.totalBytes)
+
+  useEffect(() => {
+    const id = ++request.current
+    const { folderId } = navigation
+    heading.current?.focus()
+
+    async function load() {
+      try {
+        const next: Location =
+          folderId === null
+            ? {
+                kind: "volumes",
+                volumes: await destinationService.listVolumes(),
+              }
+            : {
+                kind: "folder",
+                listing: await destinationService.browse(folderId),
+              }
+        if (id === request.current) setLocation(next)
+      } catch {
+        if (id === request.current) setLocation({ kind: "error" })
+      }
+    }
+
+    void load()
+    return () => {
+      request.current += 1
+    }
+  }, [navigation])
+
+  function navigate(folderId: string | null) {
+    setLocation({ kind: "loading" })
+    setError(null)
+    setNavigation({ folderId })
+  }
+
+  async function selectFolder() {
+    if (!listing || issue || checking) return
+
+    const id = ++request.current
+    setChecking(true)
+    setError(null)
+    try {
+      const result = await destinationService.check(listing.folder.id, file)
+      if (id !== request.current) return
+      if ("error" in result) {
+        setError(result.error)
+        return
+      }
+
+      onSelect(result.destination)
+    } catch {
+      if (id === request.current)
+        setError("Could not check this folder. Try again.")
+    } finally {
+      if (id === request.current) setChecking(false)
+    }
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle ref={heading} tabIndex={-1}>
+          Choose download folder
+        </DialogTitle>
+        <DialogDescription>
+          Folders on the download host · {formatSize(file.totalBytes)} required
+        </DialogDescription>
+      </DialogHeader>
+
+      {location.kind === "loading" && (
+        <p role="status" className="text-muted-foreground">
+          Loading folders…
+        </p>
+      )}
+      {location.kind === "error" && (
+        <div className="grid justify-items-start gap-2">
+          <FieldError>Could not open this location.</FieldError>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(null)}
+          >
+            Show volumes
+          </Button>
+        </div>
+      )}
+
+      {location.kind === "volumes" && (
+        <section aria-labelledby="destination-volumes" className="grid gap-2">
+          <h3 id="destination-volumes" className="font-medium">
+            Volumes
+          </h3>
+          {location.volumes.length === 0 && (
+            <p className="text-muted-foreground">No volumes available.</p>
+          )}
+          {location.volumes.map((volume) => (
+            <Button
+              key={volume.id}
+              type="button"
+              variant="outline"
+              className="h-auto min-w-0 justify-start gap-2 px-3 py-2 text-left whitespace-normal"
+              onClick={() => navigate(volume.rootFolderId)}
+            >
+              <HardDriveIcon data-icon="inline-start" aria-hidden="true" />
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span>{volume.name}</span>
+                  <Badge variant="secondary">{volume.kind}</Badge>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {formatSize(volume.availableBytes)} free
+                  {volume.availableBytes < file.totalBytes &&
+                    " · Not enough space"}
+                </span>
+              </span>
+              <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
+            </Button>
+          ))}
+        </section>
+      )}
+
+      {listing && (
+        <section aria-label="Current folder" className="grid gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={checking}
+              onClick={() => navigate(listing.folder.parentId)}
+            >
+              <ArrowUpIcon data-icon="inline-start" aria-hidden="true" />
+              {listing.folder.parentId ? "Parent folder" : "Volumes"}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {formatSize(listing.volume.availableBytes)} free
+            </span>
+          </div>
+          <p className="font-mono text-xs wrap-anywhere">
+            {listing.folder.path}
+          </p>
+          {issue && <FieldError>{issue}</FieldError>}
+          {error && <FieldError>{error}</FieldError>}
+          <Separator />
+          {listing.children.length === 0 && (
+            <p className="text-muted-foreground">No subfolders.</p>
+          )}
+          {listing.children.map((folder) => (
+            <Button
+              key={folder.id}
+              type="button"
+              variant="ghost"
+              className="w-full justify-start"
+              disabled={checking}
+              onClick={() => navigate(folder.id)}
+            >
+              <FolderIcon data-icon="inline-start" aria-hidden="true" />
+              <span className="flex-1 text-left">{folder.name}</span>
+              <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
+            </Button>
+          ))}
+        </section>
+      )}
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          disabled={!listing || Boolean(issue) || checking}
+          onClick={() => void selectFolder()}
+        >
+          {checking ? "Checking folder…" : "Use this folder"}
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}

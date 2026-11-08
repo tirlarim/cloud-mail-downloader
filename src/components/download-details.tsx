@@ -1,0 +1,307 @@
+import { useState, type ReactNode } from "react"
+import { XIcon } from "lucide-react"
+
+import {
+  DownloadStatusBadge,
+  FileIcon,
+  TransferAction,
+  TransferProgress,
+} from "@/components/transfer-controls"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Separator } from "@/components/ui/separator"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  downloadEta,
+  downloadPieces,
+  downloadProgress,
+  failureMessage,
+  formatDuration,
+  formatSize,
+  formatSpeed,
+  formatTimestamp,
+  verificationStatus,
+  type Download,
+  type DownloadAction,
+} from "@/lib/downloads"
+
+function DetailField({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-sm font-normal wrap-anywhere tabular-nums">
+        {children}
+      </dd>
+    </div>
+  )
+}
+
+function CopyPath({ path, label }: { path: string; label: string }) {
+  const [feedback, setFeedback] = useState<"Copied" | "Could not copy" | null>(
+    null
+  )
+
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(path.replaceAll(" ", "\\ "))
+      setFeedback("Copied")
+    } catch {
+      setFeedback("Could not copy")
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto max-w-full justify-start p-0 text-left whitespace-normal"
+        aria-label={`${label}: ${path}`}
+        title={label}
+        onClick={() => void copyPath()}
+      >
+        <code className="min-w-0 font-mono text-xs font-normal wrap-anywhere underline">
+          {path}
+        </code>
+      </Button>
+      <span role="status" className="text-xs text-muted-foreground">
+        {feedback}
+      </span>
+    </div>
+  )
+}
+
+type DownloadDetailsProps = {
+  download: Download
+  comment: string
+  onAction: (action: DownloadAction) => void
+  onCommentFocus: () => void
+  onCommentChange: (value: string) => void
+  onCommentSave: () => void
+  onClearSelection: () => void
+}
+
+export function DownloadDetails({
+  download,
+  comment,
+  onAction,
+  onCommentFocus,
+  onCommentChange,
+  onCommentSave,
+  onClearSelection,
+}: DownloadDetailsProps) {
+  const [saved, setSaved] = useState(false)
+  const { total, complete } = downloadPieces(download)
+  const running = download.status === "downloading"
+  const connections = running
+    ? Math.min(
+        download.parallelConnections,
+        download.maxConnections,
+        total - complete
+      )
+    : 0
+  const speed = running ? download.bytesPerSecond : 0
+  const average =
+    download.activeSeconds > 0
+      ? download.downloadedBytes / download.activeSeconds
+      : null
+  const verification = verificationStatus(download)
+  const failure = failureMessage(download)
+
+  return (
+    <section id="download-details" aria-labelledby="download-details-title">
+      <Card>
+        <CardHeader className="items-start gap-2">
+          <h2
+            id="download-details-title"
+            className="col-span-full scroll-mt-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+          >
+            Download details
+          </h2>
+          <div className="flex min-w-0 items-center gap-3">
+            <FileIcon kind={download.kind} />
+            <div className="min-w-0">
+              <CardTitle className="wrap-anywhere">
+                <h3>{download.name}</h3>
+              </CardTitle>
+              <CardDescription className="mt-1 flex flex-wrap items-center gap-2">
+                <DownloadStatusBadge status={download.status} />
+                {failure && <span className="text-destructive">{failure}</span>}
+              </CardDescription>
+            </div>
+          </div>
+          <CardAction className="row-span-1 row-start-2 flex items-center gap-2 self-center">
+            <TransferAction download={download} onAction={onAction} />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear selection"
+              title="Show total speed"
+              onClick={onClearSelection}
+            >
+              <XIcon aria-hidden="true" />
+            </Button>
+          </CardAction>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-2">
+            <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+              <span>Progress</span>
+              <span className="text-foreground tabular-nums">
+                {downloadProgress(download)}%
+              </span>
+            </div>
+            <TransferProgress download={download} />
+          </div>
+
+          <Separator />
+
+          <section aria-labelledby="transfer-heading" className="grid gap-3">
+            <h4 id="transfer-heading" className="text-sm font-semibold">
+              Transfer
+            </h4>
+            <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <DetailField label="Time active">
+                {formatDuration(download.activeSeconds)}
+              </DetailField>
+              <DetailField label="ETA">{downloadEta(download)}</DetailField>
+              <DetailField label="Connections">
+                {connections} ({download.maxConnections} max)
+              </DetailField>
+              <DetailField label="Downloaded">
+                {formatSize(download.downloadedBytes)}
+                <span className="text-muted-foreground">
+                  {" "}
+                  ({formatSize(download.sessionBytes)} this session)
+                </span>
+              </DetailField>
+              <DetailField label="Download speed">
+                {formatSpeed(speed)}
+                {average !== null && (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    ({formatSpeed(average)} avg.)
+                  </span>
+                )}
+              </DetailField>
+            </dl>
+          </section>
+
+          <Separator />
+
+          <section aria-labelledby="information-heading" className="grid gap-3">
+            <h4 id="information-heading" className="text-sm font-semibold">
+              Information
+            </h4>
+            <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <DetailField label="Total size">
+                {formatSize(download.totalBytes)}
+              </DetailField>
+              <DetailField label="Pieces">
+                {total} x {formatSize(download.pieceBytes, "one")} (have{" "}
+                {complete})
+              </DetailField>
+              <DetailField label="Verification">
+                <span aria-live="polite">
+                  <Badge
+                    variant={
+                      verification === "Mismatch"
+                        ? "destructive"
+                        : verification === "Pending"
+                          ? "outline"
+                          : "secondary"
+                    }
+                  >
+                    {verification}
+                  </Badge>
+                </span>
+              </DetailField>
+              <DetailField label="Added at">
+                {formatTimestamp(download.addedAt)}
+              </DetailField>
+              <DetailField label="Downloaded at">
+                {formatTimestamp(download.downloadedAt)}
+              </DetailField>
+              <DetailField label="Verified at">
+                {formatTimestamp(download.verifiedAt)}
+              </DetailField>
+            </dl>
+            <dl className="grid gap-3">
+              <DetailField label="Checksum">
+                <code className="font-mono text-xs wrap-anywhere">
+                  {download.checksum}
+                </code>
+              </DetailField>
+              <DetailField label="Save path">
+                <CopyPath path={download.savePath} label="Copy file path" />
+              </DetailField>
+              <DetailField label="Save directory">
+                <CopyPath
+                  path={download.saveDirectory}
+                  label="Copy directory path"
+                />
+              </DetailField>
+            </dl>
+          </section>
+        </CardContent>
+
+        <CardFooter>
+          <form
+            className="grid w-full gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              onCommentSave()
+              setSaved(true)
+            }}
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="download-comment">Comment</FieldLabel>
+                <Textarea
+                  id="download-comment"
+                  value={comment}
+                  rows={2}
+                  onFocus={onCommentFocus}
+                  onChange={(event) => {
+                    setSaved(false)
+                    onCommentChange(event.target.value)
+                  }}
+                />
+              </Field>
+            </FieldGroup>
+            <div className="flex items-center justify-end gap-2">
+              <span role="status" className="text-xs text-muted-foreground">
+                {saved && "Saved"}
+              </span>
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={comment === download.comment}
+              >
+                Save
+              </Button>
+            </div>
+          </form>
+        </CardFooter>
+      </Card>
+    </section>
+  )
+}
