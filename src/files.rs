@@ -128,20 +128,18 @@ pub fn validate_destination(directory: &str, remote: &RemoteFile) -> Result<(Pat
             && fs::symlink_metadata(format!("{}.download", destination.display())).is_err(),
         "The destination is already in use"
     );
-    // Test actual write access, then move the probe to Trash as required locally.
+    // Test actual write access and remove the temporary probe immediately.
     let probe = directory.join(format!(".cloudmail-write-{}", uuid::Uuid::new_v4()));
     File::create_new(&probe).context("This folder is read-only")?;
-    trash(&probe)?;
+    fs::remove_file(&probe)?;
     Ok((directory, available))
 }
-pub fn trash(path: &Path) -> Result<()> {
+pub fn cleanup_staging(job: &Download) -> Result<()> {
+    check_workspace(job)?;
     ensure!(
-        std::process::Command::new("/usr/bin/trash")
-            .arg(path)
-            .status()?
-            .success(),
-        "Cannot move {} to Trash",
-        path.display()
+        same_file(&part(job), Path::new(&job.save_path))?,
+        "The final file does not belong to this download; staging has been preserved"
     );
+    fs::remove_dir_all(workspace(job))?;
     Ok(())
 }

@@ -481,8 +481,8 @@ impl Coordinator {
                                 self.jobs[i].downloaded_bytes = self.jobs[i].remote.total_bytes;
                                 self.jobs[i].error = None;
                                 self.store.save(&self.jobs[i]).await?;
-                                // Completed state is durable before staging moves to Trash.
-                                if let Err(e) = files::trash(&files::workspace(&self.jobs[i])) {
+                                // Completed state is durable before owned staging is removed.
+                                if let Err(e) = files::cleanup_staging(&self.jobs[i]) {
                                     tracing::warn!(error=%e,"Verified file saved; staging cleanup failed");
                                 }
                             }

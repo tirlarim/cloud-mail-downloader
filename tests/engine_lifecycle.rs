@@ -26,7 +26,7 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = files::trash(&self.root);
+        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 impl Fixture {
@@ -156,10 +156,15 @@ async fn bounded_ranges_resume_restart_integrity_and_publication() -> Result<()>
     // Finalization must never overwrite a file created by another program.
     std::fs::write(&job.save_path, b"keep me")?;
     assert!(files::finalize(&job).is_err());
+    assert!(files::cleanup_staging(&job).is_err());
+    assert!(files::workspace(&job).exists());
     assert_eq!(std::fs::read(&job.save_path)?, b"keep me");
-    files::trash(std::path::Path::new(&job.save_path))?;
+    std::fs::remove_file(&job.save_path)?;
     files::finalize(&job)?;
     files::finalize(&job)?;
+    assert_eq!(std::fs::metadata(&job.save_path)?.len(), fixture.size);
+    files::cleanup_staging(&job)?;
+    assert!(!files::workspace(&job).exists());
     assert_eq!(std::fs::metadata(&job.save_path)?.len(), fixture.size);
     let bad = fixture.job("corrupt.bin");
     files::create_workspace(&bad)?;

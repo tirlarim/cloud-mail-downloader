@@ -6,7 +6,6 @@ use axum::{
 use cloud_mail_downloader::{
     api::{self, AppState},
     engine::Engine,
-    files,
     provider::Provider,
     service::{Command, Service},
     store::Store,
@@ -129,6 +128,6 @@ async fn api_guards_and_queue_recovery() -> Result<()> {
         store.load().await?[0].status,
         cloud_mail_downloader::model::Status::Paused
     );
-    files::trash(&root)?;
+    std::fs::remove_dir_all(&root)?;
     Ok(())
 }
