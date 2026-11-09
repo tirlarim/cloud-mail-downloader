@@ -79,7 +79,7 @@ impl Engine {
                     &format!("--rpc-secret={secret}"),
                     &format!("--stop-with-process={}", std::process::id()),
                     "--auto-save-interval=1",
-                    "--max-concurrent-downloads=2",
+                    "--max-concurrent-downloads=16",
                     "--summary-interval=0",
                     "--console-log-level=error",
                     "--download-result=hide",

@@ -213,3 +213,46 @@ async fn bounded_ranges_resume_restart_integrity_and_publication() -> Result<()>
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn three_files_transfer_at_the_same_time() -> Result<()> {
+    let fixture = Fixture::start()?;
+    let executable =
+        PathBuf::from(std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()));
+    let mut engine = Engine::launch(&executable).await?;
+    let mut gids = Vec::new();
+    for index in 0..3 {
+        let job = fixture.job(&format!("parallel-{index}.bin"));
+        files::create_workspace(&job)?;
+        gids.push(
+            engine
+                .add(
+                    &job,
+                    &files::workspace(&job),
+                    &[format!("{}/file", fixture.url)],
+                )
+                .await?,
+        );
+    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let mut transferring = 0;
+            for gid in &gids {
+                let snapshot = engine.snapshot(gid).await?;
+                if snapshot["status"] == "active" && number(&snapshot, "completedLength") > 0 {
+                    transferring += 1;
+                }
+            }
+            if transferring == 3 {
+                break Ok::<(), anyhow::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await??;
+    for gid in &gids {
+        engine.discard(gid).await?;
+    }
+    engine.shutdown().await;
+    Ok(())
+}

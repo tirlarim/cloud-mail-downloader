@@ -44,11 +44,11 @@ async fn main() -> Result<()> {
     let engine = Engine::launch_guarded(&executable, &data).await?;
     let provider = Provider::new()?;
     let concurrency = std::env::var("CLOUDMAIL_CONCURRENT_DOWNLOADS")
-        .unwrap_or_else(|_| "2".into())
+        .unwrap_or_else(|_| "3".into())
         .parse::<usize>()?;
     ensure!(
-        (1..=2).contains(&concurrency),
-        "Concurrent downloads must be 1 or 2"
+        (1..=16).contains(&concurrency),
+        "Concurrent downloads must be between 1 and 16"
     );
     let (service, mut coordinator) = Service::start(
         Store::open(&data.join("jobs.sqlite")).await?,
