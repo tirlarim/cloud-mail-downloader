@@ -104,28 +104,35 @@ export default function App() {
 
   const visibleIds = downloads
     .filter((d) => filter === "all" || downloadGroup(d) === filter)
-    .slice(0, 200)
     .map((d) => d.id)
     .join(",")
   const pollFiles = useCallback(
     async (signal: AbortSignal) => {
       if (!visibleIds) return
       try {
-        const ids = visibleIds.split(",")
-        const cursors = ids.map((id) => fileHistories.get(id)?.cursor("1m"))
-        const since = cursors.some((c) => c === undefined)
-          ? undefined
-          : Math.min(...(cursors as number[]))
-        const response = await api<{
-          files: Record<string, ServerSpeedPoint[]>
-        }>("/speed/files", {
-          method: "POST",
-          signal,
-          body: JSON.stringify({ ids, since }),
-        })
-        if (!signal.aborted)
-          for (const [id, points] of Object.entries(response.files))
-            fileHistories.get(id)?.ingest("1m", points)
+        const allIds = visibleIds.split(",")
+        const batches = Array.from(
+          { length: Math.ceil(allIds.length / 200) },
+          (_, index) => allIds.slice(index * 200, (index + 1) * 200)
+        )
+        await Promise.all(
+          batches.map(async (ids) => {
+            const cursors = ids.map((id) => fileHistories.get(id)?.cursor("1m"))
+            const since = cursors.some((c) => c === undefined)
+              ? undefined
+              : Math.min(...(cursors as number[]))
+            const response = await api<{
+              files: Record<string, ServerSpeedPoint[]>
+            }>("/speed/files", {
+              method: "POST",
+              signal,
+              body: JSON.stringify({ ids, since }),
+            })
+            if (!signal.aborted)
+              for (const [id, points] of Object.entries(response.files))
+                fileHistories.get(id)?.ingest("1m", points)
+          })
+        )
       } catch {
         /* Queue polling reports connection errors. */
       }
