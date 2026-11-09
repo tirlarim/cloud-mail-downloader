@@ -174,7 +174,11 @@ impl Coordinator {
                     let _ = task.await;
                 }
                 Running::Transfer { gid, .. } => {
-                    self.engine.discard(&gid).await?;
+                    if let Err(error) = self.engine.discard(&gid).await {
+                        self.running
+                            .insert(id.into(), Running::Transfer { gid, last: 0 });
+                        return Err(error);
+                    }
                 }
                 Running::Verify { task, cancel, .. } => {
                     cancel.cancel();
@@ -336,8 +340,18 @@ impl Coordinator {
                                 continue;
                             }
                             // A complete transfer may have lost its final state during a crash.
-                            if self.jobs[i].downloaded_bytes == self.jobs[i].remote.total_bytes
-                                && files::regular(&files::part(&self.jobs[i]))?
+                            if self.jobs[i].remote.total_bytes == 0
+                                && !files::regular(&files::part(&self.jobs[i]))?
+                            {
+                                std::fs::File::create_new(files::part(&self.jobs[i]))?;
+                            }
+                            let map = files::workspace(&self.jobs[i]).join("download.part.aria2");
+                            if files::regular(&files::part(&self.jobs[i]))?
+                                && (self.jobs[i].downloaded_bytes
+                                    == self.jobs[i].remote.total_bytes
+                                    || (!files::regular(&map)?
+                                        && std::fs::metadata(files::part(&self.jobs[i]))?.len()
+                                            == self.jobs[i].remote.total_bytes))
                             {
                                 self.verify(i);
                                 continue;

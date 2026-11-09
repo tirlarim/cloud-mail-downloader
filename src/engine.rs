@@ -30,6 +30,39 @@ pub fn metalink(size: u64, sources: &[String]) -> String {
     )
 }
 impl Engine {
+    pub async fn launch_guarded(executable: &Path, runtime: &Path) -> Result<Self> {
+        let record = runtime.join("aria2.pid");
+        if let Ok(raw) = std::fs::read_to_string(&record)
+            && let Ok(pid) = raw.trim().parse::<i32>()
+            && pid > 0
+        {
+            for attempt in 0..100 {
+                if unsafe { libc::kill(pid, 0) } != 0 {
+                    break;
+                }
+                let process = std::process::Command::new("/bin/ps")
+                    .args(["-p", &pid.to_string(), "-o", "comm="])
+                    .output()?;
+                if !String::from_utf8_lossy(&process.stdout)
+                    .trim()
+                    .ends_with("aria2c")
+                {
+                    break;
+                }
+                ensure!(
+                    attempt < 99,
+                    "The previous aria2 writer is still stopping; retry later"
+                );
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        let engine = Self::launch(executable).await?;
+        std::fs::write(
+            record,
+            engine.child.id().context("aria2 exited")?.to_string(),
+        )?;
+        Ok(engine)
+    }
     pub async fn launch(executable: &Path) -> Result<Self> {
         for _ in 0..8 {
             let listener = std::net::TcpListener::bind("127.0.0.1:0")?;

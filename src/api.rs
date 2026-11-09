@@ -138,6 +138,7 @@ async fn list(State(s): State<AppState>) -> Json<Value> {
     Json(json!({"downloads":*s.service.jobs.read().await}))
 }
 async fn add(State(s): State<AppState>, Json(add): Json<Add>) -> ApiResult<Value> {
+    allowed(&add.directory)?;
     s.service.command(Command::Add(add)).await?;
     Ok(Json(json!({"ok":true})))
 }

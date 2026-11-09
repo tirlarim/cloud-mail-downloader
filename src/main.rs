@@ -41,7 +41,7 @@ async fn main() -> Result<()> {
         .context("Another download service is already using this data directory")?;
     let executable =
         PathBuf::from(std::env::var_os("CLOUDMAIL_ARIA2").unwrap_or_else(|| "aria2c".into()));
-    let engine = Engine::launch(&executable).await?;
+    let engine = Engine::launch_guarded(&executable, &data).await?;
     let provider = Provider::new()?;
     let concurrency = std::env::var("CLOUDMAIL_CONCURRENT_DOWNLOADS")
         .unwrap_or_else(|_| "2".into())
