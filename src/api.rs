@@ -184,6 +184,7 @@ fn roots() -> Vec<PathBuf> {
         roots.extend(
             entries
                 .flatten()
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
                 .filter_map(|e| e.path().canonicalize().ok())
                 .filter(|p| p.is_dir() && p != std::path::Path::new("/")),
         );
