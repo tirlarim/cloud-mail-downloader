@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { api } from "@/lib/api"
 import { FolderIcon, LinkIcon, PlusIcon } from "lucide-react"
 
 import { DestinationPicker } from "@/components/destination-picker"
@@ -27,18 +28,12 @@ import {
   destinationService,
   type DownloadDestination,
 } from "@/lib/destinations"
-import {
-  formatSize,
-  inspectDemoLink,
-  largeSampleLink,
-  sampleLink,
-  type DemoFile,
-} from "@/lib/downloads"
+import { formatSize, type RemoteFile } from "@/lib/downloads"
 
 export function AddLinkDialog({
   onAdd,
 }: {
-  onAdd: (file: DemoFile, destination: DownloadDestination) => void
+  onAdd: (file: RemoteFile, destination: DownloadDestination) => Promise<void>
 }) {
   const input = useRef<HTMLInputElement>(null)
   const request = useRef(0)
@@ -47,7 +42,7 @@ export function AddLinkDialog({
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [value, setValue] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const [file, setFile] = useState<DemoFile | null>(null)
+  const [file, setFile] = useState<RemoteFile | null>(null)
   const [destination, setDestination] = useState<DownloadDestination | null>(
     null
   )
@@ -81,12 +76,26 @@ export function AddLinkDialog({
   async function submit() {
     if (adding) return
     if (!file) {
-      const result = inspectDemoLink(value)
-      if ("error" in result) {
-        setError(result.error)
-        input.current?.focus()
-      } else {
-        setFile(result.file)
+      const id = ++request.current
+      setAdding(true)
+      setError(null)
+      try {
+        const result = await api<RemoteFile>("/links/inspect", {
+          method: "POST",
+          body: JSON.stringify({ link: value }),
+        })
+        if (id === request.current) setFile(result)
+      } catch (error) {
+        if (id === request.current) {
+          setError(
+            error instanceof Error
+              ? error.message
+              : "Could not check this link."
+          )
+          input.current?.focus()
+        }
+      } finally {
+        if (id === request.current) setAdding(false)
       }
       return
     }
@@ -103,11 +112,15 @@ export function AddLinkDialog({
         return
       }
 
-      onAdd(file, result.destination)
+      await onAdd(file, result.destination)
       changeOpen(false)
-    } catch {
+    } catch (error) {
       if (id === request.current)
-        setDestinationError("Could not check this folder. Try again.")
+        setDestinationError(
+          error instanceof Error
+            ? error.message
+            : "Could not add this download."
+        )
     } finally {
       if (id === request.current) setAdding(false)
     }
@@ -184,8 +197,10 @@ export function AddLinkDialog({
                   )}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                     {[
-                      { url: sampleLink, label: "Use sample link" },
-                      { url: largeSampleLink, label: "Use large sample link" },
+                      {
+                        url: "https://cloud.mail.ru/public/example/file01",
+                        label: "Use small test link (15 MiB)",
+                      },
                     ].map(({ url, label }) => (
                       <Button
                         key={url}
@@ -272,7 +287,9 @@ export function AddLinkDialog({
                   disabled={adding || Boolean(file && !destination)}
                 >
                   {adding
-                    ? "Checking folder…"
+                    ? file
+                      ? "Adding download…"
+                      : "Checking link…"
                     : file
                       ? "Add to queue"
                       : "Check link"}

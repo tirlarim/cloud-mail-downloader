@@ -13,118 +13,56 @@ export type SpeedSample = {
   peak: number
 }
 
-export type TransferCounter = {
-  time: number
-  totalBytes: number
-  available: boolean
-  monitoring: boolean
-}
-
-type SpeedSeries = {
-  samples: SpeedSample[]
-  baseline: TransferCounter
-  available: boolean
-  nextSampleTime: number
-}
-
+export type ServerSpeedPoint = { time: number; bytesPerSecond: number | null }
 export const liveSampleIntervalMs = speedPeriods.realtime.sampleIntervalMs
 const periods = Object.keys(speedPeriods) as SpeedPeriod[]
 
 export class SpeedHistory {
-  private series: Record<SpeedPeriod, SpeedSeries>
-  private previous: TransferCounter
+  private series = Object.fromEntries(
+    periods.map((period) => [
+      period,
+      [{ time: performance.now(), bytesPerSecond: null, peak: 0 }],
+    ])
+  ) as Record<SpeedPeriod, SpeedSample[]>
+  private cursors: Partial<Record<SpeedPeriod, number>> = {}
   private listeners = new Set<() => void>()
 
-  constructor(initial: TransferCounter) {
-    function createSeries(period: SpeedPeriod): SpeedSeries {
-      return {
-        samples: [{ time: initial.time, bytesPerSecond: null, peak: 0 }],
-        baseline: initial,
-        available: true,
-        nextSampleTime: initial.time + speedPeriods[period].sampleIntervalMs,
-      }
-    }
-
-    this.series = {
-      realtime: createSeries("realtime"),
-      "1m": createSeries("1m"),
-      "5m": createSeries("5m"),
-      "30m": createSeries("30m"),
-    }
-    this.previous = initial
-  }
-
   latest(period: SpeedPeriod) {
-    return this.series[period].samples.at(-1)!
+    return this.series[period].at(-1)!
   }
-
+  cursor(period: SpeedPeriod) {
+    return this.cursors[period]
+  }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
     }
   }
-
-  record(counter: TransferCounter) {
-    const previous = this.previous
-    const elapsed = counter.time - previous.time
-    if (elapsed <= 0 || (!previous.monitoring && !counter.monitoring)) return
-
-    const available =
-      previous.monitoring &&
-      counter.available &&
-      counter.totalBytes >= previous.totalBytes &&
-      elapsed <= liveSampleIntervalMs * 2.5
-    const monitoringChanged = previous.monitoring !== counter.monitoring
-    this.previous = counter
-    let changed = false
-
-    for (const period of periods) {
-      const series = this.series[period]
-      const { seconds, sampleIntervalMs } = speedPeriods[period]
-      series.available &&= available
-      if (
-        !monitoringChanged &&
-        counter.time < series.nextSampleTime - liveSampleIntervalMs / 2
-      ) {
-        continue
-      }
-
-      const { samples, baseline } = series
-      const bytesPerSecond = series.available
-        ? (1000 * (counter.totalBytes - baseline.totalBytes)) /
-          (counter.time - baseline.time)
-        : null
-      samples.push({
-        time: counter.time,
-        bytesPerSecond,
-        peak: Math.max(this.latest(period).peak, bytesPerSecond ?? 0),
-      })
-
-      const displayLag = period === "realtime" ? liveSampleIntervalMs : 0
-      const start = counter.time - seconds * 1000 - displayLag
-      // Keep the point at or immediately before the left edge for clipping.
-      while (samples[1].time <= start) samples.shift()
-
-      series.baseline = counter
-      series.available = true
-      if (
-        monitoringChanged ||
-        counter.time >= series.nextSampleTime + sampleIntervalMs
-      ) {
-        series.nextSampleTime = counter.time
-      }
-      series.nextSampleTime += sampleIntervalMs
-      changed = true
+  ingest(period: SpeedPeriod, points: ServerSpeedPoint[], reset = false) {
+    if (!points.length) return
+    const combined =
+      reset || this.cursors[period] === undefined ? [] : this.series[period]
+    const map = new Map(combined.map((p) => [p.time, p]))
+    for (const point of points) {
+      const time = point.time - performance.timeOrigin
+      map.set(time, { ...point, time, peak: 0 })
     }
-
-    if (changed) {
-      for (const listener of this.listeners) listener()
-    }
+    const ordered = [...map.values()].sort((a, b) => a.time - b.time)
+    const end = ordered.at(-1)!.time
+    const start =
+      end -
+      speedPeriods[period].seconds * 1000 -
+      speedPeriods[period].sampleIntervalMs
+    while (ordered.length > 2 && ordered[1].time < start) ordered.shift()
+    const peak = Math.max(0, ...ordered.map((p) => p.bytesPerSecond ?? 0))
+    this.series[period] = ordered.map((p) => ({ ...p, peak }))
+    this.cursors[period] = points.at(-1)!.time
+    for (const listener of this.listeners) listener()
   }
 
   window(period: SpeedPeriod, end: number) {
-    const { samples } = this.series[period]
+    const samples = this.series[period]
     const start = end - speedPeriods[period].seconds * 1000
     let weightedTotal = 0
     let observedMs = 0

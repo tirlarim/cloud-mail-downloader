@@ -23,7 +23,7 @@ import {
   type DownloadDestination,
   type FolderListing,
 } from "@/lib/destinations"
-import { formatSize, type DemoFile } from "@/lib/downloads"
+import { formatSize, type RemoteFile } from "@/lib/downloads"
 
 type Location =
   | { kind: "loading" }
@@ -37,7 +37,7 @@ export function DestinationPicker({
   onSelect,
   onCancel,
 }: {
-  file: DemoFile
+  file: RemoteFile
   initialFolderId: string | null
   onSelect: (destination: DownloadDestination) => void
   onCancel: () => void

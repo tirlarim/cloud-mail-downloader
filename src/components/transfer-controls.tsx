@@ -57,7 +57,12 @@ export function DownloadStatusBadge({
 }
 
 export function TransferProgress({ download }: { download: Download }) {
-  const fraction = download.downloadedBytes / download.totalBytes
+  const fraction =
+    download.totalBytes === 0
+      ? download.status === "completed"
+        ? 1
+        : 0
+      : Math.min(1, download.downloadedBytes / download.totalBytes)
 
   return (
     <Progress

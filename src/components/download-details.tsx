@@ -93,7 +93,7 @@ type DownloadDetailsProps = {
   onAction: (action: DownloadAction) => void
   onCommentFocus: () => void
   onCommentChange: (value: string) => void
-  onCommentSave: () => void
+  onCommentSave: () => Promise<void>
   onClearSelection: () => void
 }
 
@@ -109,13 +109,7 @@ export function DownloadDetails({
   const [saved, setSaved] = useState(false)
   const { total, complete } = downloadPieces(download)
   const running = download.status === "downloading"
-  const connections = running
-    ? Math.min(
-        download.parallelConnections,
-        download.maxConnections,
-        total - complete
-      )
-    : 0
+  const connections = running ? download.parallelConnections : 0
   const speed = running ? download.bytesPerSecond : 0
   const average =
     download.activeSeconds > 0
@@ -230,6 +224,8 @@ export function DownloadDetails({
                     }
                   >
                     {verification}
+                    {download.status === "verifying" &&
+                      ` ${Math.round(download.verificationProgress * 100)}%`}
                   </Badge>
                 </span>
               </DetailField>
@@ -244,7 +240,7 @@ export function DownloadDetails({
               </DetailField>
             </dl>
             <dl className="grid gap-3">
-              <DetailField label="Checksum">
+              <DetailField label="Mail.ru checksum">
                 <code className="font-mono text-xs wrap-anywhere">
                   {download.checksum}
                 </code>
@@ -267,8 +263,9 @@ export function DownloadDetails({
             className="grid w-full gap-2"
             onSubmit={(event) => {
               event.preventDefault()
-              onCommentSave()
-              setSaved(true)
+              void onCommentSave()
+                .then(() => setSaved(true))
+                .catch(() => setSaved(false))
             }}
           >
             <FieldGroup>

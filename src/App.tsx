@@ -1,28 +1,25 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useState } from "react"
 import { CloudDownloadIcon } from "lucide-react"
-
 import { AddLinkDialog } from "@/components/add-link-dialog"
 import { DownloadDetails } from "@/components/download-details"
 import { DownloadQueue } from "@/components/download-queue"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
+import { usePolling } from "@/hooks/use-polling"
+import { api } from "@/lib/api"
 import type { DownloadDestination } from "@/lib/destinations"
 import {
-  applyDownloadAction,
-  createInitialDownloads,
-  createSampleDownload,
-  tickDownloads,
+  downloadGroup,
   totalDownloadSpeed,
   type Download,
-  type DemoFile,
+  type RemoteFile,
   type DownloadAction,
   type DownloadFilter,
 } from "@/lib/downloads"
-
 import {
   SpeedHistory,
-  liveSampleIntervalMs,
-  type TransferCounter,
+  speedPeriods,
+  type ServerSpeedPoint,
   type SpeedPeriod,
 } from "@/lib/speed-history"
 
@@ -30,168 +27,164 @@ const DownloadSpeedChart = lazy(
   () => import("@/components/download-speed-chart")
 )
 
-function createDemoFileHistory(download: Download, counter: TransferCounter) {
-  const seconds =
-    download.status === "downloading" && download.bytesPerSecond > 0
-      ? Math.min(
-          60,
-          Math.floor(download.activeSeconds),
-          Math.floor(download.downloadedBytes / download.bytesPerSecond)
-        )
-      : 0
-  const intervalSeconds = liveSampleIntervalMs / 1000
-  const steps = seconds / intervalSeconds
-  const rates = Array.from({ length: steps }, (_, index) =>
-    index === steps - 1
-      ? download.bytesPerSecond
-      : download.bytesPerSecond *
-        (0.72 + 0.18 * Math.sin(index * 0.31) + 0.1 * Math.cos(index * 0.73))
-  )
-  let bytes =
-    download.downloadedBytes -
-    rates.reduce((sum, rate) => sum + rate * intervalSeconds, 0)
-  const monitoring =
-    download.status !== "completed" && download.status !== "failed"
-  const history = new SpeedHistory({
-    ...counter,
-    time: counter.time - seconds * 1000,
-    totalBytes: bytes,
-    monitoring,
-  })
-  for (const [index, rate] of rates.entries()) {
-    bytes += rate * intervalSeconds
-    history.record({
-      ...counter,
-      time: counter.time - seconds * 1000 + (index + 1) * liveSampleIntervalMs,
-      totalBytes: bytes,
-      monitoring,
-    })
-  }
-  return history
-}
-
 export default function App() {
-  const [{ downloads, counter }, setSimulation] = useState<{
-    downloads: Download[]
-    counter: TransferCounter
-  }>(() => ({
-    downloads: createInitialDownloads(Date.now()),
-    counter: {
-      time: performance.now(),
-      totalBytes: 0,
-      available: !document.hidden,
-      monitoring: true,
-    },
-  }))
-  const [speedHistory] = useState(() => new SpeedHistory(counter))
-  const [fileHistories] = useState(
-    () =>
-      new Map(
-        downloads.map((download) => [
-          download.id,
-          createDemoFileHistory(download, counter),
-        ])
-      )
-  )
+  const [downloads, setDownloads] = useState<Download[]>([])
+  const [loading, setLoading] = useState(true)
+  const [connectionError, setConnectionError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [speedHistory] = useState(() => new SpeedHistory())
+  const [fileHistories] = useState(() => new Map<string, SpeedHistory>())
   const [speedPeriod, setSpeedPeriod] = useState<SpeedPeriod>("1m")
   const [filter, setFilter] = useState<DownloadFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const nextSample = useRef(1)
-
-  useEffect(() => {
-    function tick(available: boolean) {
-      const time = performance.now()
-      const now = Date.now()
-      setSimulation(({ downloads, counter }) => {
-        if (time <= counter.time) return { downloads, counter }
-        const updated = tickDownloads(
-          downloads,
-          now,
-          (time - counter.time) / 1000
-        )
-        let totalBytes = counter.totalBytes
-        for (const [index, download] of updated.entries()) {
-          totalBytes += download.sessionBytes - downloads[index].sessionBytes
-        }
-        const monitoring = updated.some(
-          ({ status }) => status !== "completed" && status !== "failed"
-        )
-        return {
-          downloads: updated,
-          counter: { time, totalBytes, available, monitoring },
-        }
-      })
-    }
-
-    const timer = window.setInterval(
-      () => tick(!document.hidden),
-      liveSampleIntervalMs
-    )
-    const handleVisibility = () => tick(false)
-    document.addEventListener("visibilitychange", handleVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener("visibilitychange", handleVisibility)
-    }
-  }, [])
-
-  useEffect(() => {
-    speedHistory.record(counter)
-    for (const download of downloads) {
-      const history = fileHistories.get(download.id)
-      const sample = {
-        ...counter,
-        totalBytes: download.downloadedBytes,
-        monitoring:
-          download.status !== "completed" && download.status !== "failed",
-      }
-      if (history) history.record(sample)
-      else fileHistories.set(download.id, new SpeedHistory(sample))
-    }
-  }, [counter, downloads, fileHistories, speedHistory])
-
-  function setDownloads(update: (downloads: Download[]) => Download[]) {
-    setSimulation((simulation) => ({
-      ...simulation,
-      downloads: update(simulation.downloads),
-    }))
-  }
-
   const selected = downloads.find(({ id }) => id === selectedId)
   const comment = selected ? (drafts[selected.id] ?? selected.comment) : ""
+
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const result = await api<{ downloads: Download[] }>("/downloads", {
+        signal,
+      })
+      if (signal?.aborted) return
+      for (const download of result.downloads) {
+        if (!fileHistories.has(download.id))
+          fileHistories.set(download.id, new SpeedHistory())
+      }
+      const ids = new Set(result.downloads.map((d) => d.id))
+      for (const id of fileHistories.keys())
+        if (!ids.has(id)) fileHistories.delete(id)
+      setDownloads(result.downloads)
+      setLoading(false)
+      setConnectionError(null)
+    },
+    [fileHistories]
+  )
+  const pollQueue = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        await refresh(signal)
+      } catch (error) {
+        if (!signal.aborted) {
+          setConnectionError(
+            error instanceof Error
+              ? error.message
+              : "The download service is unavailable."
+          )
+          setLoading(false)
+        }
+      }
+    },
+    [refresh]
+  )
+  usePolling(pollQueue, 500)
+
+  const pollSpeed = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const cursor = speedHistory.cursor(speedPeriod)
+        const full =
+          cursor === undefined ||
+          Date.now() - cursor > speedPeriods[speedPeriod].seconds * 1000
+        const response = await api<{ points: ServerSpeedPoint[] }>(
+          `/speed?period=${speedPeriod}${full ? "" : `&since=${cursor}`}`,
+          { signal }
+        )
+        if (!signal.aborted)
+          speedHistory.ingest(speedPeriod, response.points, full)
+      } catch {
+        /* Queue polling reports connection errors. */
+      }
+    },
+    [speedHistory, speedPeriod]
+  )
+  usePolling(pollSpeed, speedPeriods[speedPeriod].sampleIntervalMs, !selected)
+
+  const visibleIds = downloads
+    .filter((d) => filter === "all" || downloadGroup(d) === filter)
+    .slice(0, 200)
+    .map((d) => d.id)
+    .join(",")
+  const pollFiles = useCallback(
+    async (signal: AbortSignal) => {
+      if (!visibleIds) return
+      try {
+        const ids = visibleIds.split(",")
+        const cursors = ids.map((id) => fileHistories.get(id)?.cursor("1m"))
+        const since = cursors.some((c) => c === undefined)
+          ? undefined
+          : Math.min(...(cursors as number[]))
+        const response = await api<{
+          files: Record<string, ServerSpeedPoint[]>
+        }>("/speed/files", {
+          method: "POST",
+          signal,
+          body: JSON.stringify({ ids, since }),
+        })
+        if (!signal.aborted)
+          for (const [id, points] of Object.entries(response.files))
+            fileHistories.get(id)?.ingest("1m", points)
+      } catch {
+        /* Queue polling reports connection errors. */
+      }
+    },
+    [fileHistories, visibleIds]
+  )
+  usePolling(pollFiles, 1000)
 
   function selectDownload(id: string) {
     setSelectedId((current) => (current === id ? null : id))
   }
-
-  function updateDownload(id: string, action: DownloadAction) {
-    setDownloads((current) =>
-      current.map((download) =>
-        download.id === id ? applyDownloadAction(download, action) : download
+  async function updateDownload(id: string, action: DownloadAction) {
+    setActionError(null)
+    try {
+      await api(`/downloads/${id}/actions`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      })
+      await refresh()
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "Could not update this download."
       )
-    )
+    }
   }
-
-  function addDownload(file: DemoFile, destination: DownloadDestination) {
-    const download = createSampleDownload(
-      `sample-${nextSample.current++}`,
-      Date.now(),
-      file,
-      { savePath: destination.savePath, saveDirectory: destination.folder.path }
-    )
-    setDownloads((current) => [...current, download])
+  async function addDownload(
+    file: RemoteFile,
+    destination: DownloadDestination
+  ) {
+    await api("/downloads", {
+      method: "POST",
+      body: JSON.stringify({
+        link: `https://cloud.mail.ru/public/${file.publicId}`,
+        directory: destination.folder.path,
+      }),
+    })
+    await refresh()
     setFilter("all")
   }
-
-  function saveComment() {
+  async function saveComment() {
     if (!selected) return
-
-    setDownloads((current) =>
-      current.map((download) =>
-        download.id === selected.id ? { ...download, comment } : download
+    setActionError(null)
+    try {
+      await api(`/downloads/${selected.id}/comment`, {
+        method: "PUT",
+        body: JSON.stringify({ comment }),
+      })
+      await refresh()
+      setDrafts((current) => {
+        const next = { ...current }
+        delete next[selected.id]
+        return next
+      })
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Could not save this comment."
       )
-    )
+      throw error
+    }
   }
 
   return (
@@ -202,7 +195,9 @@ export default function App() {
             <CloudDownloadIcon className="size-5" aria-hidden="true" />
           </div>
           <span className="text-sm font-semibold">Cloud Mail Downloader</span>
-          <Badge variant="secondary">Demo mode</Badge>
+          <Badge variant={connectionError ? "destructive" : "secondary"}>
+            {connectionError ? "Disconnected" : "Connected"}
+          </Badge>
         </div>
       </header>
 
@@ -212,13 +207,24 @@ export default function App() {
           <AddLinkDialog onAdd={addDownload} />
         </div>
 
+        {(connectionError || actionError) && (
+          <p role="alert" className="text-sm text-destructive">
+            {connectionError ?? actionError}
+          </p>
+        )}
+        {loading && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Connecting to download service…
+          </p>
+        )}
+
         <DownloadQueue
           downloads={downloads}
           filter={filter}
           selectedId={selectedId}
           onFilter={setFilter}
           onSelect={selectDownload}
-          onAction={updateDownload}
+          onAction={(id, action) => void updateDownload(id, action)}
           histories={fileHistories}
         />
 
@@ -228,7 +234,7 @@ export default function App() {
               key={selected.id}
               download={selected}
               comment={comment}
-              onAction={(action) => updateDownload(selected.id, action)}
+              onAction={(action) => void updateDownload(selected.id, action)}
               onCommentFocus={() => setSelectedId(selected.id)}
               onCommentChange={(value) =>
                 setDrafts((current) => ({ ...current, [selected.id]: value }))

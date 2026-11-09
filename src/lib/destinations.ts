@@ -1,4 +1,5 @@
-import { GiB, TiB, type DemoFile } from "@/lib/downloads"
+import type { RemoteFile } from "@/lib/downloads"
+import { api } from "@/lib/api"
 
 export type DestinationFolder = {
   id: string
@@ -34,107 +35,8 @@ type DestinationCheck = { destination: DownloadDestination } | { error: string }
 type DestinationService = {
   listVolumes: () => Promise<readonly DestinationVolume[]>
   browse: (folderId: string) => Promise<FolderListing>
-  check: (folderId: string, file: DemoFile) => Promise<DestinationCheck>
+  check: (folderId: string, file: RemoteFile) => Promise<DestinationCheck>
 }
-
-const volumes: DestinationVolume[] = [
-  {
-    id: "internal",
-    name: "Macintosh HD",
-    kind: "Internal",
-    availableBytes: 180 * GiB,
-    rootFolderId: "home",
-  },
-  {
-    id: "studio",
-    name: "Studio SSD",
-    kind: "External",
-    availableBytes: Math.floor(2.4 * TiB),
-    rootFolderId: "studio-root",
-  },
-  {
-    id: "backup",
-    name: "Backup HDD",
-    kind: "External",
-    availableBytes: 740 * GiB,
-    rootFolderId: "backup-root",
-  },
-]
-
-const folders: DestinationFolder[] = [
-  {
-    id: "home",
-    name: "Home",
-    path: "/Users/demo",
-    volumeId: "internal",
-    parentId: null,
-    writable: true,
-  },
-  {
-    id: "downloads",
-    name: "Downloads",
-    path: "/Users/demo/Downloads",
-    volumeId: "internal",
-    parentId: "home",
-    writable: true,
-  },
-  {
-    id: "documents",
-    name: "Documents",
-    path: "/Users/demo/Documents",
-    volumeId: "internal",
-    parentId: "home",
-    writable: true,
-  },
-  {
-    id: "studio-root",
-    name: "Studio SSD",
-    path: "/Volumes/Studio SSD",
-    volumeId: "studio",
-    parentId: null,
-    writable: true,
-  },
-  {
-    id: "studio-archives",
-    name: "Archives",
-    path: "/Volumes/Studio SSD/Archives",
-    volumeId: "studio",
-    parentId: "studio-root",
-    writable: true,
-  },
-  {
-    id: "studio-media",
-    name: "Media",
-    path: "/Volumes/Studio SSD/Media",
-    volumeId: "studio",
-    parentId: "studio-root",
-    writable: true,
-  },
-  {
-    id: "studio-2026",
-    name: "2026",
-    path: "/Volumes/Studio SSD/Archives/2026",
-    volumeId: "studio",
-    parentId: "studio-archives",
-    writable: true,
-  },
-  {
-    id: "backup-root",
-    name: "Backup HDD",
-    path: "/Volumes/Backup HDD",
-    volumeId: "backup",
-    parentId: null,
-    writable: true,
-  },
-  {
-    id: "backup-archives",
-    name: "Archives",
-    path: "/Volumes/Backup HDD/Archives",
-    volumeId: "backup",
-    parentId: "backup-root",
-    writable: true,
-  },
-]
 
 export function destinationIssue(
   folder: DestinationFolder,
@@ -147,36 +49,13 @@ export function destinationIssue(
   return null
 }
 
-// The demo adapter stands in for the download host. React only receives folder metadata.
 export const destinationService: DestinationService = {
-  async listVolumes() {
-    return volumes
-  },
-
-  async browse(folderId) {
-    const folder = folders.find(({ id }) => id === folderId)
-    const volume = volumes.find(({ id }) => id === folder?.volumeId)
-    if (!folder || !volume)
-      throw new Error("This folder is no longer available.")
-
-    return {
-      folder,
-      volume,
-      children: folders.filter(({ parentId }) => parentId === folder.id),
-    }
-  },
-
-  async check(folderId, file) {
-    const folder = folders.find(({ id }) => id === folderId)
-    const volume = volumes.find(({ id }) => id === folder?.volumeId)
-    if (!folder || !volume)
-      return { error: "This folder is no longer available." }
-
-    const error = destinationIssue(folder, volume, file.totalBytes)
-    if (error) return { error }
-
-    return {
-      destination: { folder, volume, savePath: folder.path + "/" + file.name },
-    }
-  },
+  listVolumes: () => api("/destinations/volumes"),
+  browse: (folderId) =>
+    api(`/destinations/browse?id=${encodeURIComponent(folderId)}`),
+  check: (folderId, file) =>
+    api("/destinations/check", {
+      method: "POST",
+      body: JSON.stringify({ folderId, file }),
+    }),
 }
