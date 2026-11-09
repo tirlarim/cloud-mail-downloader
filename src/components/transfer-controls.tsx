@@ -95,7 +95,11 @@ export function TransferAction({
   const action = downloadActions[download.status]
   if (!action) return null
 
-  const { label, Icon } = actions[action]
+  const { label: defaultLabel, Icon } = actions[action]
+  const label =
+    action === "retry" && download.failure === "checksum"
+      ? "Recheck"
+      : defaultLabel
   return (
     <Button
       variant="outline"
