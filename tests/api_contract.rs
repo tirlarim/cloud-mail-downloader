@@ -17,7 +17,7 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn api_guards_and_queue_recovery() -> Result<()> {
     let root = tempfile::tempdir()?.keep();
-    let store = Store::open(&root.join("jobs.sqlite")).await?;
+    let store = Store::open(&root.join("jobs #1?.sqlite")).await?;
     let value = serde_json::json!({"id":"recovered", "publicId":"a/b", "name":"fixture.bin", "kind":"document", "totalBytes":21, "checksum":"17EA5D5D2C6EF923CA45E14E5F226F80384C86B2", "status":"downloading", "downloadedBytes":10, "sessionBytes":10, "bytesPerSecond":50, "activeSeconds":1, "pieceBytes":1048576, "completedPieces":0, "parallelConnections":4, "maxConnections":8, "addedAt":0, "downloadedAt":null, "verifiedAt":null, "verificationProgress":0, "failure":null, "error":null, "savePath":root.join("fixture.bin"), "saveDirectory":root, "comment":"original", "attempts":0, "retryAt":null});
     store.save(&serde_json::from_value(value)?).await?;
     let engine = Engine::launch(&PathBuf::from(
