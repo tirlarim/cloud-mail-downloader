@@ -1,0 +1,57 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {
+  downloadProgress,
+  failureMessage,
+  verificationStatus,
+  type Download,
+} from "../src/lib/downloads.ts"
+import { SpeedHistory } from "../src/lib/speed-history.ts"
+
+test("zero-byte files have finite progress and require verification", () => {
+  const file = {
+    totalBytes: 0,
+    downloadedBytes: 0,
+    status: "queued",
+    verifiedAt: null,
+    failure: null,
+    error: null,
+  } as Download
+  assert.equal(downloadProgress(file), 0)
+  assert.equal(verificationStatus(file), "Pending")
+  assert.equal(downloadProgress({ ...file, status: "completed" }), 100)
+  assert.equal(
+    failureMessage({
+      ...file,
+      failure: "network",
+      error: "Connection interrupted",
+    }),
+    "Connection interrupted"
+  )
+})
+
+test("server histories recover missed samples and preserve missing intervals", () => {
+  const history = new SpeedHistory()
+  const start = Date.now()
+  history.ingest("1m", [
+    { time: start, bytesPerSecond: null },
+    { time: start + 1000, bytesPerSecond: 1024 },
+  ])
+  history.ingest("1m", [
+    { time: start + 1000, bytesPerSecond: 1024 },
+    { time: start + 2000, bytesPerSecond: null },
+    { time: start + 3000, bytesPerSecond: 2048 },
+  ])
+  const result = history.window("1m", start + 3000 - performance.timeOrigin)
+  assert.equal(result.samples.length, 4)
+  assert.equal(result.samples[2].bytesPerSecond, null)
+  assert.equal(result.average, 1536)
+  assert.equal(history.cursor("1m"), start + 3000)
+  assert.equal(history.latest("1m").peak, 2048)
+  history.ingest("1m", [{ time: start + 200_000, bytesPerSecond: 0 }], true)
+  assert.equal(
+    history.window("1m", start + 200_000 - performance.timeOrigin).samples
+      .length,
+    1
+  )
+})

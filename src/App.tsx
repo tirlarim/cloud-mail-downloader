@@ -80,18 +80,20 @@ export default function App() {
   usePolling(pollQueue, 500)
 
   const pollSpeed = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal, initial: boolean) => {
       try {
         const cursor = speedHistory.cursor(speedPeriod)
         const full =
+          initial ||
           cursor === undefined ||
           Date.now() - cursor > speedPeriods[speedPeriod].seconds * 1000
         const response = await api<{ points: ServerSpeedPoint[] }>(
           `/speed?period=${speedPeriod}${full ? "" : `&since=${cursor}`}`,
           { signal }
         )
-        if (!signal.aborted)
+        if (!signal.aborted) {
           speedHistory.ingest(speedPeriod, response.points, full)
+        }
       } catch {
         /* Queue polling reports connection errors. */
       }
@@ -196,7 +198,11 @@ export default function App() {
           </div>
           <span className="text-sm font-semibold">Cloud Mail Downloader</span>
           <Badge variant={connectionError ? "destructive" : "secondary"}>
-            {connectionError ? "Disconnected" : "Connected"}
+            {loading
+              ? "Connecting…"
+              : connectionError
+                ? "Disconnected"
+                : "Connected"}
           </Badge>
         </div>
       </header>
