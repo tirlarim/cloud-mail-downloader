@@ -49,7 +49,7 @@ export function DownloadStatusBadge({
   const variant =
     status === "failed"
       ? "destructive"
-      : status === "downloading" || status === "verifying"
+      : status === "downloading" || status === "verifying" || status === "repairing"
         ? "default"
         : "secondary"
 
@@ -57,7 +57,7 @@ export function DownloadStatusBadge({
 }
 
 export function TransferProgress({ download }: { download: Download }) {
-  const verifying = download.status === "verifying"
+  const verifying = download.status === "verifying" || download.status === "repairing"
   const fraction = verifying
     ? Math.max(0, Math.min(1, download.verificationProgress))
     : download.totalBytes === 0
@@ -69,7 +69,7 @@ export function TransferProgress({ download }: { download: Download }) {
   return (
     <Progress
       value={fraction * 100}
-      aria-label={`${verifying ? "Verification" : "Download"} progress for ${download.name}`}
+      aria-label={`${download.status === "repairing" ? "Recovery" : verifying ? "Verification" : "Download"} progress for ${download.name}`}
       aria-valuetext={`${downloadProgress(download)}%`}
       indicatorProps={{
         className: cn(
@@ -97,11 +97,7 @@ export function TransferAction({
   const action = downloadActions[download.status]
   if (!action) return null
 
-  const { label: defaultLabel, Icon } = actions[action]
-  const label =
-    action === "retry" && download.failure === "checksum"
-      ? "Recheck"
-      : defaultLabel
+  const { label, Icon } = actions[action]
   return (
     <Button
       variant="outline"

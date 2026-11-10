@@ -158,9 +158,11 @@ export function DownloadDetails({
           <div className="grid gap-2">
             <div className="flex justify-between gap-3 text-xs text-muted-foreground">
               <span>
-                {download.status === "verifying"
-                  ? "Verification progress"
-                  : "Progress"}
+                {download.status === "repairing"
+                  ? "Recovery progress"
+                  : download.status === "verifying"
+                    ? "Verification progress"
+                    : "Progress"}
               </span>
               <span className="text-foreground tabular-nums">
                 {downloadProgress(download)}%
@@ -228,7 +230,7 @@ export function DownloadDetails({
                     }
                   >
                     {verification}
-                    {download.status === "verifying" &&
+                    {(download.status === "verifying" || download.status === "repairing") &&
                       ` ${downloadProgress(download)}%`}
                   </Badge>
                 </span>

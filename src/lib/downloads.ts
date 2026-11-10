@@ -5,6 +5,7 @@ export type DownloadStatus =
   | "downloading"
   | "paused"
   | "verifying"
+  | "repairing"
   | "completed"
   | "failed"
 
@@ -61,6 +62,7 @@ export const statusLabels: Record<DownloadStatus, string> = {
   downloading: "Downloading",
   paused: "Paused",
   verifying: "Verifying",
+  repairing: "Repairing",
   completed: "Completed",
   failed: "Failed",
 }
@@ -71,6 +73,7 @@ export const downloadActions: Partial<Record<DownloadStatus, DownloadAction>> =
     resolving: "pause",
     retry_waiting: "pause",
     verifying: "pause",
+    repairing: "pause",
     downloading: "pause",
     paused: "resume",
     failed: "retry",
@@ -148,7 +151,7 @@ export function formatTimestamp(timestamp: number | null) {
 }
 
 export function downloadProgress(download: Download) {
-  if (download.status === "verifying") {
+  if (download.status === "verifying" || download.status === "repairing") {
     return Math.floor(
       Math.max(0, Math.min(1, download.verificationProgress)) * 100
     )
@@ -181,6 +184,7 @@ export function downloadPieces(download: Download) {
 }
 
 export function verificationStatus(download: Download) {
+  if (download.status === "repairing") return "Repairing"
   if (download.failure === "checksum") return "Mismatch"
   if (download.verifiedAt !== null) return "Verified"
   if (download.status === "verifying") return "Verifying"

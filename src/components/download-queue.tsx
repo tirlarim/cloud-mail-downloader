@@ -210,7 +210,7 @@ type DownloadQueueProps = {
 function RowProgress({ download }: { download: Download }) {
   const running = download.status === "downloading"
   const showProgress =
-    running || download.status === "paused" || download.status === "verifying"
+    running || download.status === "paused" || download.status === "verifying" || download.status === "repairing"
   const error = failureMessage(download)
 
   return (
