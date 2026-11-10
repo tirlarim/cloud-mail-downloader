@@ -4,10 +4,10 @@ use sqlx::{
     Row, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous},
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
-pub struct Store(SqlitePool);
+pub struct Store(SqlitePool, PathBuf);
 impl Store {
     pub async fn open(path: &Path) -> Result<Self> {
         let options = SqliteConnectOptions::new()
@@ -19,7 +19,13 @@ impl Store {
         sqlx::query("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
             .execute(&pool)
             .await?;
-        Ok(Self(pool))
+        Ok(Self(
+            pool,
+            path.parent().unwrap_or(Path::new(".")).join("recovery"),
+        ))
+    }
+    pub fn recovery_directory(&self) -> &Path {
+        &self.1
     }
     pub async fn load(&self) -> Result<Vec<Download>> {
         sqlx::query("SELECT data FROM jobs ORDER BY rowid")

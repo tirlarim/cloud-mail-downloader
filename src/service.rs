@@ -4,6 +4,7 @@ use crate::{
     files,
     model::{Download, Status, now},
     provider::Provider,
+    recovery,
     stats::Stats,
     store::Store,
 };
@@ -110,6 +111,11 @@ enum Running {
         cancel: CancellationToken,
         checked: Arc<AtomicU64>,
     },
+    Repair {
+        task: JoinHandle<Result<recovery::Outcome>>,
+        cancel: CancellationToken,
+        progress: Arc<AtomicU64>,
+    },
 }
 struct Coordinator {
     jobs: Vec<Download>,
@@ -185,6 +191,11 @@ impl Coordinator {
                     cancel.cancel();
                     let _ = task.await;
                 }
+                Running::Repair { task, cancel, .. } => {
+                    cancel.cancel();
+                    // Never detach a worker that may still be writing patches.
+                    let _ = task.await;
+                }
             }
         }
         Ok(())
@@ -251,10 +262,12 @@ impl Coordinator {
                             matches!(self.jobs[i].status, Status::Paused | Status::Failed),
                             "This download cannot be resumed"
                         );
-                        if self.jobs[i].failure.as_deref() == Some("checksum") {
-                            self.jobs[i].restart_required = true;
-                        }
                         if action == "retry" {
+                            if self.jobs[i].failure.as_deref() == Some("checksum") {
+                                // An explicit retry also gives retained legacy
+                                // data a chance to be repaired before resetting.
+                                self.jobs[i].restart_required = false;
+                            }
                             self.jobs[i].checksum_retries = 0;
                         }
                         self.jobs[i].status = Status::Queued;
@@ -373,6 +386,52 @@ impl Coordinator {
                 checked,
             },
         );
+    }
+    async fn repair(&mut self, i: usize) -> Result<()> {
+        let job = &mut self.jobs[i];
+        job.status = Status::Repairing;
+        job.failure = Some("checksum".into());
+        job.error = Some("Checksum mismatch. Attempting automatic repair.".into());
+        job.verification_progress = 0.;
+        self.store.save(job).await?;
+        let cancel = CancellationToken::new();
+        let progress = Arc::new(AtomicU64::new(0));
+        let task = tokio::spawn(recovery::attempt(
+            job.clone(),
+            self.provider.clone(),
+            self.store.recovery_directory().to_owned(),
+            cancel.clone(),
+            progress.clone(),
+        ));
+        self.running.insert(
+            job.id.clone(),
+            Running::Repair {
+                task,
+                cancel,
+                progress,
+            },
+        );
+        Ok(())
+    }
+    async fn verified(&mut self, i: usize) -> Result<()> {
+        if let Err(error) = files::finalize(&self.jobs[i]) {
+            return self.fail(i, "storage", error.to_string()).await;
+        }
+        let job = &mut self.jobs[i];
+        job.status = Status::Completed;
+        job.verified_at = Some(now());
+        job.verification_progress = 1.;
+        job.downloaded_bytes = job.remote.total_bytes;
+        job.failure = None;
+        job.error = None;
+        job.retry_at = None;
+        job.restart_required = false;
+        self.store.save(job).await?;
+        // Completed state is durable before owned staging is removed.
+        if let Err(error) = files::cleanup_staging(job) {
+            tracing::warn!(%error, "Verified file saved; staging cleanup failed");
+        }
+        Ok(())
     }
     async fn tick(&mut self) -> Result<()> {
         for i in 0..self.jobs.len() {
@@ -530,27 +589,47 @@ impl Coordinator {
                         continue;
                     }
                     match task.await? {
-                        Ok(()) => match files::finalize(&self.jobs[i]) {
-                            Ok(()) => {
-                                self.jobs[i].status = Status::Completed;
-                                self.jobs[i].verified_at = Some(now());
-                                self.jobs[i].verification_progress = 1.;
-                                self.jobs[i].downloaded_bytes = self.jobs[i].remote.total_bytes;
-                                self.jobs[i].error = None;
-                                self.store.save(&self.jobs[i]).await?;
-                                // Completed state is durable before owned staging is removed.
-                                if let Err(e) = files::cleanup_staging(&self.jobs[i]) {
-                                    tracing::warn!(error=%e,"Verified file saved; staging cleanup failed");
-                                }
-                            }
-                            Err(e) => self.fail(i, "storage", e.to_string()).await?,
-                        },
+                        Ok(()) => self.verified(i).await?,
                         Err(e) => {
                             if e.to_string().contains("Checksum mismatch") {
-                                self.retry_checksum(i).await?;
+                                self.repair(i).await?;
                             } else {
                                 self.fail(i, "storage", e.to_string()).await?;
                             }
+                        }
+                    }
+                }
+                Running::Repair {
+                    task,
+                    cancel,
+                    progress,
+                } => {
+                    self.jobs[i].verification_progress =
+                        progress.load(Ordering::Relaxed) as f64 / recovery::PROGRESS_MAX as f64;
+                    if !task.is_finished() {
+                        self.running.insert(
+                            id,
+                            Running::Repair {
+                                task,
+                                cancel,
+                                progress,
+                            },
+                        );
+                        continue;
+                    }
+                    match task.await? {
+                        Ok(recovery::Outcome::Repaired { regions, bytes }) => {
+                            tracing::info!(job_id=%id, regions, bytes, "Recovered download; full checksum matched");
+                            self.verified(i).await?;
+                        }
+                        Ok(recovery::Outcome::Unavailable) => self.retry_checksum(i).await?,
+                        Err(error) => {
+                            let kind = if error.to_string().starts_with("Source content changed") {
+                                "source_changed"
+                            } else {
+                                "storage"
+                            };
+                            self.fail(i, kind, error.to_string()).await?;
                         }
                     }
                 }
@@ -595,6 +674,147 @@ mod tests {
     use super::*;
     use axum::{Router, body::Body, http::Response, routing::get};
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn repaired_download_is_published_and_interrupted_recovery_is_paused() -> Result<()> {
+        let original = recovery::tests::random_data(3 * 1024 * 1024);
+        let mut damaged = original.clone();
+        let offset = 1024 * 1024 - 17;
+        damaged.copy_within(offset - recovery::DUPLICATE_BYTES..offset, offset);
+        let fixture = recovery::tests::Fixture::start(original.clone(), &damaged).await?;
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        store.save(&fixture.job).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let (service, worker) =
+            Service::start(store.clone(), engine, fixture.provider.clone(), 0).await?;
+        assert_eq!(service.jobs.read().await[0].status, Status::Paused);
+        assert_eq!(std::fs::read(files::part(&fixture.job))?, damaged);
+        service.command(Command::Shutdown).await?;
+        worker.await??;
+
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut coordinator = Coordinator {
+            jobs: vec![fixture.job.clone()],
+            view: Arc::new(RwLock::new(Vec::new())),
+            stats: Arc::new(RwLock::new(Stats::new(now()))),
+            store: store.clone(),
+            engine,
+            provider: fixture.provider.clone(),
+            running: HashMap::new(),
+            max_active: 0,
+        };
+        let cancel = CancellationToken::new();
+        let progress = Arc::new(AtomicU64::new(0));
+        let task = tokio::spawn(recovery::attempt_with_sources(
+            fixture.job.clone(),
+            fixture.provider.clone(),
+            store.recovery_directory().to_owned(),
+            cancel.clone(),
+            progress.clone(),
+            fixture.sources.clone(),
+        ));
+        coordinator.running.insert(
+            fixture.job.id.clone(),
+            Running::Repair {
+                task,
+                cancel,
+                progress,
+            },
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while coordinator.jobs[0].status != Status::Completed {
+                coordinator.tick().await?;
+                ensure!(
+                    coordinator.jobs[0].status != Status::Failed,
+                    "{:?}",
+                    coordinator.jobs[0].error
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(std::fs::read(&fixture.job.save_path)?, original);
+        assert!(!files::workspace(&fixture.job).exists());
+        let saved = store.load().await?.remove(0);
+        assert!(saved.verified_at.is_some());
+        assert!(saved.failure.is_none());
+        assert!(!saved.restart_required);
+        assert_eq!(saved.checksum_retries, 0);
+        assert!(store.recovery_directory().join(&saved.id).exists());
+        coordinator.engine.shutdown().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unrepairable_checksum_failure_falls_back_to_a_real_fresh_transfer() -> Result<()> {
+        let original = recovery::tests::random_data(2 * 1024 * 1024 + 123);
+        let mut damaged = original.clone();
+        damaged[12345] ^= 0x55;
+        let fixture = recovery::tests::Fixture::start(original.clone(), &damaged).await?;
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut coordinator = Coordinator {
+            jobs: vec![fixture.job.clone()],
+            view: Arc::new(RwLock::new(Vec::new())),
+            stats: Arc::new(RwLock::new(Stats::new(now()))),
+            store: store.clone(),
+            engine,
+            provider: fixture.provider.clone(),
+            running: HashMap::new(),
+            max_active: 0,
+        };
+        coordinator.verify(0);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while coordinator.jobs[0].status != Status::RetryWaiting {
+                coordinator.tick().await?;
+                ensure!(
+                    coordinator.jobs[0].status != Status::Failed,
+                    "{:?}",
+                    coordinator.jobs[0].error
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert!(coordinator.jobs[0].restart_required);
+        assert_eq!(coordinator.jobs[0].checksum_retries, 1);
+        assert_eq!(std::fs::read(files::part(&fixture.job))?, damaged);
+        let sources = fixture.sources.clone();
+        coordinator.running.insert(
+            fixture.job.id.clone(),
+            Running::Resolving(tokio::spawn(async move { Ok(sources) })),
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while coordinator.jobs[0].status != Status::Completed {
+                coordinator.tick().await?;
+                ensure!(
+                    coordinator.jobs[0].status != Status::Failed,
+                    "{:?}",
+                    coordinator.jobs[0].error
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(std::fs::read(&fixture.job.save_path)?, original);
+        assert_eq!(coordinator.jobs[0].checksum_retries, 1);
+        assert!(!coordinator.jobs[0].restart_required);
+        assert!(coordinator.jobs[0].failure.is_none());
+        coordinator.engine.shutdown().await;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn checksum_retry_replaces_corrupt_data_and_verifies_the_new_transfer() -> Result<()> {

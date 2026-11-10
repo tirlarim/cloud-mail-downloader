@@ -3,6 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, redirect::Policy};
 use serde_json::Value;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub fn public_id(link: &str) -> Result<String> {
@@ -45,7 +46,18 @@ pub fn validate_name(name: &str) -> Result<()> {
 #[derive(Clone)]
 pub struct Provider {
     client: Client,
+    range_client: Client,
     root: String,
+}
+
+fn allowed_download_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.host_str().is_some_and(|host| {
+            host.ends_with(".cloud.mail.ru") || host.ends_with(".datacloudmail.ru")
+        })
 }
 
 impl Provider {
@@ -58,6 +70,17 @@ impl Provider {
                 .user_agent("Mozilla/5.0 (compatible; CloudMailDownloader/2.0)")
                 .timeout(Duration::from_secs(30))
                 .redirect(Policy::none())
+                .build()?,
+            range_client: Client::builder()
+                .user_agent("Mozilla/5.0 (compatible; CloudMailDownloader/2.0)")
+                .timeout(Duration::from_secs(10))
+                .redirect(Policy::custom(|attempt| {
+                    if attempt.previous().len() > 3 || !allowed_download_url(attempt.url()) {
+                        attempt.error("Unsupported recovery redirect")
+                    } else {
+                        attempt.follow()
+                    }
+                }))
                 .build()?,
             root: root.into(),
         })
@@ -117,13 +140,8 @@ impl Provider {
                 .as_str()
                 .context("Mail.ru did not provide a download server")?;
             let mut url = Url::parse(raw)?;
-            let host = url.host_str().context("Download server has no host")?;
             ensure!(
-                url.scheme() == "https"
-                    && url.username().is_empty()
-                    && url.password().is_none()
-                    && url.port().is_none()
-                    && (host.ends_with(".cloud.mail.ru") || host.ends_with(".datacloudmail.ru")),
+                allowed_download_url(&url),
                 "Mail.ru returned an unsupported download server"
             );
             url.set_path(&format!(
@@ -145,6 +163,78 @@ impl Provider {
         }
         ensure!(!sources.is_empty(), "No download servers available");
         Ok(sources)
+    }
+    pub(crate) async fn read_range(
+        &self,
+        source: &str,
+        start: u64,
+        length: usize,
+        size: u64,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>> {
+        use reqwest::{StatusCode, header};
+        ensure!(
+            length > 0 && start < size && length as u64 <= size - start,
+            "Invalid repair range"
+        );
+        let end = start + length as u64 - 1;
+        let request = async {
+            let mut response = self
+                .range_client
+                .get(source)
+                .timeout(Duration::from_secs(10))
+                .header(header::RANGE, format!("bytes={start}-{end}"))
+                .header(header::ACCEPT_ENCODING, "identity")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .send()
+                .await
+                .map_err(reqwest::Error::without_url)?;
+            ensure!(
+                response.status() == StatusCode::PARTIAL_CONTENT,
+                "Source did not honor the repair range (HTTP {})",
+                response.status()
+            );
+            let expected = format!("bytes {start}-{end}/{size}");
+            ensure!(
+                response
+                    .headers()
+                    .get(header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    == Some(expected.as_str()),
+                "Source returned a different repair range"
+            );
+            ensure!(
+                response
+                    .headers()
+                    .get(header::CONTENT_ENCODING)
+                    .is_none_or(|v| v == "identity"),
+                "Source encoded the repair range"
+            );
+            if let Some(value) = response.headers().get(header::CONTENT_LENGTH) {
+                ensure!(
+                    value.to_str()?.parse::<u64>()? == length as u64,
+                    "Source returned a different repair length"
+                );
+            }
+            let mut data = Vec::with_capacity(length);
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(reqwest::Error::without_url)?
+            {
+                ensure!(
+                    chunk.len() <= length - data.len(),
+                    "Source returned an oversized repair range"
+                );
+                data.extend_from_slice(&chunk);
+            }
+            ensure!(data.len() == length, "Source truncated the repair range");
+            Ok(data)
+        };
+        tokio::select! {
+            _ = cancel.cancelled() => bail!("Recovery paused"),
+            result = request => result,
+        }
     }
 }
 
@@ -194,6 +284,24 @@ pub fn parse_metadata(value: &Value, id: &str) -> Result<RemoteFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recovery_redirects_require_trusted_https_servers() {
+        for url in [
+            "https://cloclo1.cloud.mail.ru/file",
+            "https://node.datacloudmail.ru/file",
+        ] {
+            assert!(allowed_download_url(&Url::parse(url).unwrap()));
+        }
+        for url in [
+            "http://cloclo1.cloud.mail.ru/file",
+            "https://cloud.mail.ru.evil.test/file",
+            "https://127.0.0.1/file",
+            "https://user:pass@cloclo1.cloud.mail.ru/file",
+            "https://cloclo1.cloud.mail.ru:8443/file",
+        ] {
+            assert!(!allowed_download_url(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
     #[test]
     fn reject_invalid_links_and_names() {
         for link in [

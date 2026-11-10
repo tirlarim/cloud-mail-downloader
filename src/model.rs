@@ -27,6 +27,7 @@ pub enum Status {
     RetryWaiting,
     Paused,
     Verifying,
+    Repairing,
     Completed,
     Failed,
 }
@@ -35,7 +36,11 @@ impl Status {
     pub fn busy(self) -> bool {
         matches!(
             self,
-            Self::Resolving | Self::Downloading | Self::RetryWaiting | Self::Verifying
+            Self::Resolving
+                | Self::Downloading
+                | Self::RetryWaiting
+                | Self::Verifying
+                | Self::Repairing
         )
     }
 }

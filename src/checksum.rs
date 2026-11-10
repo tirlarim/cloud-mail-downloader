@@ -39,7 +39,7 @@ pub fn verify(
     Ok(())
 }
 
-fn digest_reader(
+pub(crate) fn digest_reader(
     reader: &mut impl Read,
     size: u64,
     cancel: &CancellationToken,

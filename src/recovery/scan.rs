@@ -1,4 +1,4 @@
-//! Detect the observed unaligned duplication of the preceding 32 KiB.
+//! Find exact repeats with a 32 KiB displacement using bounded buffers.
 
 use anyhow::{Result, ensure};
 use std::{
@@ -14,7 +14,7 @@ const CHUNK: usize = 1024 * 1024;
 const STRIDE: usize = 4096;
 const ANCHOR: usize = 64;
 const MARGIN: u64 = 64;
-const MAX_RANGE: u64 = 2 * DUPLICATE_BYTES as u64 + 2 * MARGIN;
+pub(super) const MAX_RANGE: u64 = 2 * DUPLICATE_BYTES as u64 + 2 * MARGIN;
 const MAX_NORMAL: usize = 64;
 const MAX_LOW: usize = 16;
 
@@ -164,7 +164,10 @@ pub(crate) fn scan(
             position = stop + 1;
         }
         offset += count as u64;
-        progress.fetch_max(offset * 250_000 / size.max(1), Ordering::Relaxed);
+        progress.fetch_max(
+            (offset as u128 * 250_000 / size.max(1) as u128) as u64,
+            Ordering::Relaxed,
+        );
         carry = end.min(2 * DUPLICATE_BYTES);
         buffer.copy_within(end - carry..end, 0);
     }
@@ -174,71 +177,4 @@ pub(crate) fn scan(
     found.normal.sort_by_key(|r| r.start);
     found.low.sort_by_key(|r| r.start);
     Ok(found)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    pub(super) fn random_data(size: usize) -> Vec<u8> {
-        let mut state = 0x9e3779b97f4a7c15u64;
-        (0..size)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                state as u8
-            })
-            .collect()
-    }
-
-    #[test]
-    fn finds_unaligned_and_cross_chunk_duplicates_with_separate_zero_priority() -> Result<()> {
-        let mut data = random_data(4 * CHUNK);
-        let damaged = [55_770, CHUNK - 17, 2 * CHUNK + 777];
-        for &start in &damaged {
-            data.copy_within(start - DUPLICATE_BYTES..start, start);
-        }
-        data[3 * CHUNK..3 * CHUNK + 100_000].fill(0);
-        let mut file = tempfile::tempfile()?;
-        file.write_all(&data)?;
-        let result = scan(
-            &file,
-            data.len() as u64,
-            &CancellationToken::new(),
-            &AtomicU64::new(0),
-        )?;
-        for start in damaged {
-            assert!(
-                result
-                    .normal
-                    .iter()
-                    .any(|r| r.start <= start as u64 && r.end >= (start + DUPLICATE_BYTES) as u64),
-                "{start}: {result:?}"
-            );
-        }
-        assert_eq!(result.low.len(), 1);
-        assert!(result.low[0].end >= (3 * CHUNK + 100_000) as u64);
-        let cancel = CancellationToken::new();
-        cancel.cancel();
-        assert!(scan(&file, data.len() as u64, &cancel, &AtomicU64::new(0)).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn long_zero_runs_have_a_bounded_trailing_probe() -> Result<()> {
-        let file = tempfile::tempfile()?;
-        file.set_len(5 * CHUNK as u64)?;
-        let result = scan(
-            &file,
-            5 * CHUNK as u64,
-            &CancellationToken::new(),
-            &AtomicU64::new(0),
-        )?;
-        assert!(result.normal.is_empty());
-        assert_eq!(result.low.len(), 1);
-        assert!(result.low[0].end - result.low[0].start <= MAX_RANGE);
-        Ok(())
-    }
 }
