@@ -183,6 +183,12 @@ export function verificationStatus(download: Download) {
 }
 
 export function failureMessage(download: Download) {
+  if (
+    download.failure === "checksum" &&
+    download.error?.includes("Automatic redownload is disabled")
+  ) {
+    return "Checksum did not match."
+  }
   return (
     download.error ??
     (download.failure === "checksum" ? "Checksum did not match." : null)
