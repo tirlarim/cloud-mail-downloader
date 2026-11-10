@@ -86,38 +86,38 @@
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --progress-track: oklch(0.45 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #0d1422;
+    --foreground: #e6edf8;
+    --card: #141e30;
+    --card-foreground: #e6edf8;
+    --popover: #18243a;
+    --popover-foreground: #e6edf8;
+    --primary: #7ca6ff;
+    --progress-track: #334861;
+    --primary-foreground: #0c1a35;
+    --secondary: #202e45;
+    --secondary-foreground: #d0ddf0;
+    --muted: #1b293f;
+    --muted-foreground: #a0b0c7;
+    --accent: #233958;
+    --accent-foreground: #c3d5ff;
+    --destructive: #ff8c95;
+    --border: #2c3c55;
+    --input: #5c7190;
+    --ring: #8ab2ff;
+    --chart-1: #7ca6ff;
+    --chart-2: #73d4d4;
+    --chart-3: #a89aff;
+    --chart-4: #e6bc79;
+    --chart-5: #e89fc0;
+    --sidebar: #141e30;
+    --sidebar-foreground: #e6edf8;
+    --sidebar-primary: #7ca6ff;
+    --sidebar-primary-foreground: #0c1a35;
+    --sidebar-accent: #233958;
+    --sidebar-accent-foreground: #c3d5ff;
+    --sidebar-border: #2c3c55;
+    --sidebar-ring: #8ab2ff;
 }
 
 @layer base {

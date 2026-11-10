@@ -3,6 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Apply the saved preference before styles or the React bundle load.
+      (() => {
+        let theme = "system"
+        try {
+          theme = localStorage.getItem("cloud-mail-theme") || "system"
+        } catch {
+          // System preference also works when browser storage is unavailable.
+        }
+        const dark =
+          theme === "dark" ||
+          (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
+        document.documentElement.classList.add(dark ? "dark" : "light")
+        document.documentElement.style.colorScheme = dark ? "dark" : "light"
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Cloud Mail Downloader</title>
   </head>

@@ -3,6 +3,7 @@ import { CloudDownloadIcon } from "lucide-react"
 import { AddLinkDialog } from "@/components/add-link-dialog"
 import { DownloadDetails } from "@/components/download-details"
 import { DownloadQueue } from "@/components/download-queue"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { usePolling } from "@/hooks/use-polling"
@@ -200,17 +201,22 @@ export default function App() {
     <>
       <header className="border-b bg-card">
         <div className="mx-auto flex w-full max-w-[112rem] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
-          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <CloudDownloadIcon className="size-5" aria-hidden="true" />
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+              <CloudDownloadIcon className="size-5" aria-hidden="true" />
+            </div>
+            <span className="text-sm font-semibold">Cloud Mail Downloader</span>
           </div>
-          <span className="text-sm font-semibold">Cloud Mail Downloader</span>
-          <Badge variant={connectionError ? "destructive" : "secondary"}>
-            {loading
-              ? "Connecting…"
-              : connectionError
-                ? "Disconnected"
-                : "Connected"}
-          </Badge>
+          <div className="flex w-full items-center justify-between gap-3 sm:ml-auto sm:w-auto">
+            <Badge variant={connectionError ? "destructive" : "secondary"}>
+              {loading
+                ? "Connecting…"
+                : connectionError
+                  ? "Disconnected"
+                  : "Connected"}
+            </Badge>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
