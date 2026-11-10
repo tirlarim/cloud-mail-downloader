@@ -129,7 +129,7 @@ export function DownloadDetails({
             Download details
           </h2>
           <div className="flex min-w-0 items-center gap-3">
-            <FileIcon kind={download.kind} />
+            <FileIcon name={download.name} kind={download.kind} />
             <div className="min-w-0">
               <CardTitle className="wrap-anywhere">
                 <h3>{download.name}</h3>

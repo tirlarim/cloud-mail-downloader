@@ -345,7 +345,7 @@ export function DownloadQueue({
                   >
                     <TableCell className="ps-4 whitespace-normal">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <FileIcon kind={download.kind} />
+                        <FileIcon name={download.name} kind={download.kind} />
                         <div className="min-w-0">
                           <Button
                             variant="link"

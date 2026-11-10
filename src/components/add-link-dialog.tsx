@@ -226,7 +226,7 @@ export function AddLinkDialog({
                       role="status"
                       className="flex items-center gap-2.5 rounded-md bg-muted p-2.5"
                     >
-                      <FileIcon kind={file.kind} />
+                      <FileIcon name={file.name} kind={file.kind} />
                       <div className="min-w-0">
                         <div className="font-medium wrap-anywhere">
                           {file.name}

@@ -32,8 +32,8 @@ const actions = {
   retry: { label: "Retry", Icon: RotateCwIcon },
 }
 
-export function FileIcon({ kind }: { kind: Download["kind"] }) {
-  const Icon = fileIcons[kind]
+export function FileIcon({ name, kind }: Pick<Download, "name" | "kind">) {
+  const Icon = /\.zip\.\d{3,}$/i.test(name) ? FileArchiveIcon : fileIcons[kind]
   return (
     <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground">
       <Icon className="size-4" aria-hidden="true" />
