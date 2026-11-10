@@ -85,6 +85,8 @@ impl Fixture {
             comment: String::new(),
             attempts: 0,
             retry_at: None,
+            checksum_retries: 0,
+            restart_required: false,
         }
     }
 }

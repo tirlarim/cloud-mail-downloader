@@ -66,4 +66,8 @@ pub struct Download {
     pub comment: String,
     pub attempts: u32,
     pub retry_at: Option<u64>,
+    #[serde(default)]
+    pub checksum_retries: u32,
+    #[serde(default)]
+    pub restart_required: bool,
 }

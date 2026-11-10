@@ -31,10 +31,10 @@ pub fn verify(
         "File size does not match; partial data has been preserved"
     );
     let digest = digest_reader(&mut file, size, cancel, checked)?;
-    ensure!(
-        digest.eq_ignore_ascii_case(expected),
-        "Checksum mismatch; partial data has been preserved. Automatic redownload is disabled"
-    );
+    if !digest.eq_ignore_ascii_case(expected) {
+        tracing::warn!(expected, actual = %digest, "Checksum mismatch");
+    }
+    ensure!(digest.eq_ignore_ascii_case(expected), "Checksum mismatch.");
     file.sync_all()?;
     Ok(())
 }

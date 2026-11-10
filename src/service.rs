@@ -34,6 +34,7 @@ pub struct Add {
 fn default_connections() -> u32 {
     8
 }
+const MAX_CHECKSUM_RETRIES: u32 = 2;
 pub enum Command {
     Add(Add),
     Action(String, String),
@@ -225,6 +226,8 @@ impl Coordinator {
                     comment: String::new(),
                     attempts: 0,
                     retry_at: None,
+                    checksum_retries: 0,
+                    restart_required: false,
                 };
                 files::create_workspace(&job)?;
                 self.store.save(&job).await?;
@@ -248,7 +251,12 @@ impl Coordinator {
                             matches!(self.jobs[i].status, Status::Paused | Status::Failed),
                             "This download cannot be resumed"
                         );
-                        // A checksum failure is rechecked, never silently redownloaded.
+                        if self.jobs[i].failure.as_deref() == Some("checksum") {
+                            self.jobs[i].restart_required = true;
+                        }
+                        if action == "retry" {
+                            self.jobs[i].checksum_retries = 0;
+                        }
                         self.jobs[i].status = Status::Queued;
                         self.jobs[i].failure = None;
                         self.jobs[i].error = None;
@@ -296,6 +304,51 @@ impl Coordinator {
         job.retry_at = Some(now() + 1000 * (1u64 << job.attempts.min(6)));
         self.store.save(job).await
     }
+    async fn retry_checksum(&mut self, i: usize) -> Result<()> {
+        let job = &mut self.jobs[i];
+        job.restart_required = true;
+        job.failure = Some("checksum".into());
+        job.bytes_per_second = 0;
+        job.parallel_connections = 0;
+        job.retry_at = None;
+        if job.checksum_retries >= MAX_CHECKSUM_RETRIES {
+            return self
+                .fail(
+                    i,
+                    "checksum",
+                    "Checksum mismatch after 3 attempts. Retry to download again.".into(),
+                )
+                .await;
+        }
+        job.checksum_retries += 1;
+        job.status = Status::RetryWaiting;
+        job.error = Some(format!(
+            "Checksum mismatch. Retrying download ({}/{}).",
+            job.checksum_retries, MAX_CHECKSUM_RETRIES
+        ));
+        job.retry_at = Some(now() + 10_000);
+        self.store.save(job).await
+    }
+    async fn prepare_restart(&mut self, i: usize) -> Result<()> {
+        let job = &mut self.jobs[i];
+        if !job.restart_required {
+            return Ok(());
+        }
+        files::reset_corrupt_transfer(job)?;
+        job.downloaded_bytes = 0;
+        job.session_bytes = 0;
+        job.active_seconds = 0.;
+        job.completed_pieces = 0;
+        job.downloaded_at = None;
+        job.verified_at = None;
+        job.verification_progress = 0.;
+        job.attempts = 0;
+        job.failure = None;
+        job.error = None;
+        job.retry_at = None;
+        job.restart_required = false;
+        self.store.save(job).await
+    }
     fn verify(&mut self, i: usize) {
         let job = &mut self.jobs[i];
         job.status = Status::Verifying;
@@ -336,6 +389,10 @@ impl Coordinator {
                     match task.await? {
                         Ok(sources) => {
                             if let Err(e) = files::check_workspace(&self.jobs[i]) {
+                                self.fail(i, "storage", e.to_string()).await?;
+                                continue;
+                            }
+                            if let Err(e) = self.prepare_restart(i).await {
                                 self.fail(i, "storage", e.to_string()).await?;
                                 continue;
                             }
@@ -489,12 +546,11 @@ impl Coordinator {
                             Err(e) => self.fail(i, "storage", e.to_string()).await?,
                         },
                         Err(e) => {
-                            let kind = if e.to_string().contains("Checksum mismatch") {
-                                "checksum"
+                            if e.to_string().contains("Checksum mismatch") {
+                                self.retry_checksum(i).await?;
                             } else {
-                                "storage"
-                            };
-                            self.fail(i, kind, e.to_string()).await?;
+                                self.fail(i, "storage", e.to_string()).await?;
+                            }
                         }
                     }
                 }
@@ -530,6 +586,152 @@ impl Coordinator {
             self.running
                 .insert(job.id.clone(), Running::Resolving(task));
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, body::Body, http::Response, routing::get};
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn checksum_retry_replaces_corrupt_data_and_verifies_the_new_transfer() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let value = serde_json::json!({
+            "id":"checksum-retry", "publicId":"a/b", "name":"fixture.bin",
+            "kind":"document", "totalBytes":21,
+            "checksum":"17EA5D5D2C6EF923CA45E14E5F226F80384C86B2",
+            "status":"verifying", "downloadedBytes":21, "sessionBytes":21,
+            "bytesPerSecond":0, "activeSeconds":1, "pieceBytes":1048576,
+            "completedPieces":1, "parallelConnections":0, "maxConnections":4,
+            "addedAt":0, "downloadedAt":0, "verifiedAt":null,
+            "verificationProgress":0, "failure":null, "error":null,
+            "savePath":root.path().join("fixture.bin"), "saveDirectory":root.path(),
+            "comment":"keep this note", "attempts":7, "retryAt":null
+        });
+        // Old queue records have neither retry field.
+        let job: Download = serde_json::from_value(value)?;
+        assert_eq!(job.checksum_retries, 0);
+        assert!(!job.restart_required);
+        files::create_workspace(&job)?;
+        std::fs::write(files::part(&job), b"b".repeat(21))?;
+        let map = files::workspace(&job).join("download.part.aria2");
+        std::fs::write(&map, b"old segment map")?;
+        let other = root.path().join("other-download.part");
+        std::fs::write(&other, b"do not touch")?;
+        let store = Store::open(&root.path().join("jobs.sqlite")).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut coordinator = Coordinator {
+            view: Arc::new(RwLock::new(vec![job.clone()])),
+            stats: Arc::new(RwLock::new(Stats::new(now()))),
+            jobs: vec![job],
+            store: store.clone(),
+            engine,
+            provider: Provider::new()?,
+            running: HashMap::new(),
+            // Prepared sources below bypass the public provider; no internet.
+            max_active: 0,
+        };
+        coordinator.verify(0);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while coordinator.jobs[0].status != Status::RetryWaiting {
+                coordinator.tick().await?;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        let saved = store.load().await?.remove(0);
+        assert!(saved.restart_required);
+        assert_eq!(saved.checksum_retries, 1);
+        assert!(saved.retry_at.unwrap() > now());
+        assert_eq!(std::fs::read(files::part(&saved))?, b"b".repeat(21));
+        let mut wrong_owner = saved.clone();
+        wrong_owner.id = "unrelated-job".into();
+        assert!(files::reset_corrupt_transfer(&wrong_owner).is_err());
+        std::fs::write(&saved.save_path, b"keep existing destination")?;
+        assert!(files::reset_corrupt_transfer(&saved).is_err());
+        assert_eq!(
+            std::fs::read(&saved.save_path)?,
+            b"keep existing destination"
+        );
+        std::fs::remove_file(&saved.save_path)?;
+        std::fs::remove_file(&map)?;
+        std::os::unix::fs::symlink(&other, &map)?;
+        assert!(files::reset_corrupt_transfer(&saved).is_err());
+        assert_eq!(std::fs::read(files::part(&saved))?, b"b".repeat(21));
+        assert_eq!(std::fs::read(&other)?, b"do not touch");
+        std::fs::remove_file(&map)?;
+        std::fs::write(&map, b"old segment map")?;
+
+        coordinator
+            .handle(Command::Action(saved.id.clone(), "pause".into()))
+            .await?;
+        assert_eq!(coordinator.jobs[0].status, Status::Paused);
+        coordinator
+            .handle(Command::Action(saved.id.clone(), "resume".into()))
+            .await?;
+        assert!(coordinator.jobs[0].restart_required);
+        assert_eq!(coordinator.jobs[0].checksum_retries, 1);
+
+        // A crash after deleting the bad data leaves a durable restart marker.
+        files::reset_corrupt_transfer(&saved)?;
+        files::reset_corrupt_transfer(&saved)?;
+        assert!(!files::part(&saved).exists());
+        assert!(!map.exists());
+        assert!(store.load().await?[0].restart_required);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/file", listener.local_addr()?);
+        let app = Router::new().route(
+            "/file",
+            get(|| async {
+                Response::builder()
+                    .status(206)
+                    .header("Content-Range", "bytes 0-20/21")
+                    .header("Accept-Ranges", "bytes")
+                    .body(Body::from(b"a".repeat(21)))
+                    .unwrap()
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        coordinator.running.insert(
+            saved.id.clone(),
+            Running::Resolving(tokio::spawn(async move { Ok(vec![url]) })),
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while coordinator.jobs[0].status != Status::Completed {
+                coordinator.tick().await?;
+                ensure!(
+                    coordinator.jobs[0].status != Status::Failed,
+                    "{:?}",
+                    coordinator.jobs[0].error
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(std::fs::read(&saved.save_path)?, b"a".repeat(21));
+        assert_eq!(std::fs::read(&other)?, b"do not touch");
+        assert!(!coordinator.jobs[0].restart_required);
+        assert!(coordinator.jobs[0].verified_at.is_some());
+        assert_eq!(coordinator.jobs[0].comment, "keep this note");
+
+        coordinator.retry_checksum(0).await?;
+        assert_eq!(coordinator.jobs[0].checksum_retries, 2);
+        coordinator.retry_checksum(0).await?;
+        assert_eq!(coordinator.jobs[0].status, Status::Failed);
+        // Even a retry marker must not authorize deleting a published file.
+        assert!(files::reset_corrupt_transfer(&coordinator.jobs[0]).is_err());
+        assert_eq!(std::fs::read(&saved.save_path)?, b"a".repeat(21));
+        coordinator.engine.shutdown().await;
+        server.abort();
         Ok(())
     }
 }

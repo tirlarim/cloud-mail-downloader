@@ -97,6 +97,30 @@ pub fn same_file(left: &Path, right: &Path) -> Result<bool> {
     let b = fs::metadata(right)?;
     Ok(a.dev() == b.dev() && a.ino() == b.ino())
 }
+pub fn reset_corrupt_transfer(job: &Download) -> Result<()> {
+    check_workspace(job)?;
+    ensure!(
+        job.restart_required,
+        "This download has not been marked for a fresh transfer"
+    );
+    ensure!(
+        !Path::new(&job.save_path).try_exists()? && fs::symlink_metadata(&job.save_path).is_err(),
+        "The destination already exists; cannot restart the download"
+    );
+    // Validate both entries before deleting either. A persisted restart marker
+    // makes this operation safe to repeat if the process exits between removals.
+    let paths = [part(job), workspace(job).join("download.part.aria2")];
+    for path in &paths {
+        regular(path)?;
+    }
+    for path in paths {
+        if regular(&path)? {
+            fs::remove_file(path)?;
+        }
+    }
+    File::open(workspace(job))?.sync_all()?;
+    Ok(())
+}
 pub fn finalize(job: &Download) -> Result<()> {
     check_workspace(job)?;
     let destination = Path::new(&job.save_path);
