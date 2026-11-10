@@ -157,7 +157,11 @@ export function DownloadDetails({
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-2">
             <div className="flex justify-between gap-3 text-xs text-muted-foreground">
-              <span>Progress</span>
+              <span>
+                {download.status === "verifying"
+                  ? "Verification progress"
+                  : "Progress"}
+              </span>
               <span className="text-foreground tabular-nums">
                 {downloadProgress(download)}%
               </span>
@@ -225,7 +229,7 @@ export function DownloadDetails({
                   >
                     {verification}
                     {download.status === "verifying" &&
-                      ` ${Math.round(download.verificationProgress * 100)}%`}
+                      ` ${downloadProgress(download)}%`}
                   </Badge>
                 </span>
               </DetailField>

@@ -57,8 +57,10 @@ export function DownloadStatusBadge({
 }
 
 export function TransferProgress({ download }: { download: Download }) {
-  const fraction =
-    download.totalBytes === 0
+  const verifying = download.status === "verifying"
+  const fraction = verifying
+    ? Math.max(0, Math.min(1, download.verificationProgress))
+    : download.totalBytes === 0
       ? download.status === "completed"
         ? 1
         : 0
@@ -67,12 +69,12 @@ export function TransferProgress({ download }: { download: Download }) {
   return (
     <Progress
       value={fraction * 100}
-      aria-label={`Download progress for ${download.name}`}
+      aria-label={`${verifying ? "Verification" : "Download"} progress for ${download.name}`}
       aria-valuetext={`${downloadProgress(download)}%`}
       indicatorProps={{
         className: cn(
           "origin-left transition-none rtl:origin-right",
-          download.status === "downloading" &&
+          (download.status === "downloading" || verifying) &&
             "ease-linear motion-safe:transition-transform"
         ),
         style: {

@@ -148,6 +148,11 @@ export function formatTimestamp(timestamp: number | null) {
 }
 
 export function downloadProgress(download: Download) {
+  if (download.status === "verifying") {
+    return Math.floor(
+      Math.max(0, Math.min(1, download.verificationProgress)) * 100
+    )
+  }
   return download.totalBytes === 0
     ? download.status === "completed"
       ? 100
