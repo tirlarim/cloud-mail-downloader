@@ -4,6 +4,7 @@ pub mod engine;
 pub mod files;
 pub mod model;
 pub mod provider;
+pub mod recovery;
 pub mod service;
 pub mod stats;
 pub mod store;
