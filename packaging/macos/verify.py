@@ -24,31 +24,32 @@ def alive(pid):
     return bool(status) and not status.startswith('Z')
 
 
-def verify(app):
+def verify(app, architecture):
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     executable = app / 'Contents/MacOS' / info['CFBundleExecutable']
     if info['LSMinimumSystemVersion'] != '12.7':
         raise RuntimeError('Unexpected minimum system version')
+    if info.get('CloudMailArchitecture') != architecture:
+        raise RuntimeError('The app architecture does not match the selected package')
     run('codesign', '--verify', '--deep', '--strict', app)
     for name in ['Contents/MacOS/' + info['CFBundleExecutable'], 'Contents/Helpers/cloud-mail-downloader', 'Contents/Helpers/aria2c']:
         binary = app / name
         architectures = run('xcrun', 'lipo', '-archs', binary, capture_output=True, text=True).stdout.split()
-        if set(architectures) != {'arm64', 'x86_64'}:
-            raise RuntimeError(f'Missing architecture in {binary.name}')
+        if architectures != [architecture]:
+            raise RuntimeError(f'Unexpected architecture in {binary.name}: {architectures}')
         build = run('xcrun', 'vtool', '-show-build', binary, capture_output=True, text=True).stdout
         minimums = [line.split()[-1] for line in build.splitlines() if line.strip().startswith('minos ')]
-        if minimums != ['12.7', '12.7']:
+        if minimums != ['12.7']:
             raise RuntimeError(f'Unexpected macOS target in {binary.name}: {minimums}')
         if str(Path.home()).encode() in binary.read_bytes():
             raise RuntimeError(f'Builder path present in {binary.name}')
     source = app / 'Contents/Resources/ThirdPartySources/aria2-1.37.0.tar.xz'
     if hashlib.sha256(source.read_bytes()).hexdigest() != '60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b':
         raise RuntimeError('Bundled aria2 source checksum differs')
-    for architecture in ['arm64', 'x86_64']:
-        environment = {**os.environ, 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}
-        run('arch', '-' + architecture, app / 'Contents/Helpers/cloud-mail-downloader', '--version', env=environment)
-        run('arch', '-' + architecture, app / 'Contents/Helpers/aria2c', '--version', env=environment, stdout=subprocess.DEVNULL)
-        run('arch', '-' + architecture, executable, '--smoke-test', env=environment)
+    environment = {**os.environ, 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}
+    run('arch', '-' + architecture, app / 'Contents/Helpers/cloud-mail-downloader', '--version', env=environment)
+    run('arch', '-' + architecture, app / 'Contents/Helpers/aria2c', '--version', env=environment, stdout=subprocess.DEVNULL)
+    run('arch', '-' + architecture, executable, '--smoke-test', env=environment)
     with socket.socket() as occupied:
         try:
             occupied.bind(('127.0.0.1', 3040))
@@ -89,14 +90,15 @@ def verify(app):
             for pid in children:
                 if alive(pid):
                     os.kill(pid, signal.SIGTERM)
-    print('Verified both architectures, bundled runtime, startup cancellation and parent-exit cleanup.')
+    print(f'Verified {architecture} package, bundled runtime, startup cancellation and parent-exit cleanup.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('app', type=Path)
+    parser.add_argument('--arch', choices=['arm64', 'x86_64'], required=True)
     args = parser.parse_args()
-    verify(args.app.resolve())
+    verify(args.app.resolve(), args.arch)
 
 
 if __name__ == '__main__':

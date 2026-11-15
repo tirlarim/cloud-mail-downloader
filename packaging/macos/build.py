@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build a self-contained universal macOS app and disk image locally."""
+"""Build separate self-contained arm64 and x86_64 macOS disk images locally."""
+import argparse
 import hashlib
 import json
 import os
@@ -57,9 +58,9 @@ def notices(destination):
                                 output.write(path.read_text(errors='replace') + '\n')
 
 
-def validate_binary(path):
-    if set(capture('xcrun', 'lipo', '-archs', path).split()) != {'arm64', 'x86_64'}:
-        raise RuntimeError(f'Both Mac architectures are required in {path.name}')
+def validate_binary(path, architectures):
+    if set(capture('xcrun', 'lipo', '-archs', path).split()) != set(architectures):
+        raise RuntimeError(f'Unexpected architecture in {path.name}')
     libraries = capture('otool', '-L', path).splitlines()[1:]
     if any(re.match(r'\s+/(?:opt/|usr/local/|Users/)', line) for line in libraries):
         raise RuntimeError(f'Non-system runtime dependency in {path.name}')
@@ -67,12 +68,65 @@ def validate_binary(path):
         raise RuntimeError(f'Builder home path leaked into {path.name}')
 
 
+def package_architecture(source_app, architecture, output):
+    source_info = plistlib.loads((source_app / 'Contents/Info.plist').read_bytes())
+    if source_info['CFBundleShortVersionString'] != VERSION:
+        raise RuntimeError('The source app version does not match the release version.')
+    run('codesign', '--verify', '--deep', '--strict', source_app)
+    directory = output / architecture
+    directory.mkdir(parents=True, exist_ok=True)
+    app = directory / source_app.name
+    if app.exists():
+        shutil.rmtree(app)
+    shutil.copytree(source_app, app)
+    executable = source_info['CFBundleExecutable']
+    names = ['Contents/Helpers/aria2c', 'Contents/Helpers/cloud-mail-downloader', 'Contents/MacOS/' + executable]
+    for name in names:
+        validate_binary(source_app / name, TARGETS)
+        run('xcrun', 'lipo', source_app / name, '-thin', architecture, '-output', app / name)
+        (app / name).chmod(0o755)
+        validate_binary(app / name, [architecture])
+        run('codesign', '--force', '--sign', '-', app / name)
+    source_info['CloudMailArchitecture'] = architecture
+    (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(source_info))
+    run('codesign', '--force', '--sign', '-', app)
+    run('codesign', '--verify', '--deep', '--strict', app)
+    run(app / 'Contents/MacOS' / executable, '--smoke-test')
+    staging = BUILD / ('disk-image-' + architecture)
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    run('ditto', app, staging / app.name)
+    (staging / 'Applications').symlink_to('/Applications')
+    label = 'Apple Silicon (arm64)' if architecture == 'arm64' else 'Intel (x86_64)'
+    instructions = (SOURCES / 'Read Me.txt').read_text().replace('{{ARCHITECTURE}}', label)
+    (staging / 'Read Me.txt').write_text(instructions)
+    image = output / ('Cloud-Mail-Downloader-' + VERSION + '-macOS-' + architecture + '.dmg')
+    if image.exists():
+        image.unlink()
+    run('hdiutil', 'create', '-volname', 'Cloud Mail Downloader', '-srcfolder', staging,
+        '-format', 'UDZO', '-fs', 'HFS+', image)
+    run('hdiutil', 'verify', image)
+    print(image)
+    return image
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--arch', choices=['all', *TARGETS], default='all', help='Architecture to package (default: both)')
+    parser.add_argument('--from-universal-app', type=Path, help='Split an existing signed universal app without rebuilding its executables')
+    args = parser.parse_args()
     if capture('git', 'status', '--porcelain', cwd=ROOT):
         raise RuntimeError('Commit source changes before building a release package.')
     output = ROOT / 'output/releases' / ('v' + VERSION)
     output.mkdir(parents=True, exist_ok=True)
     BUILD.mkdir(parents=True, exist_ok=True)
+    architectures = list(TARGETS) if args.arch == 'all' else [args.arch]
+    if args.from_universal_app:
+        for architecture in architectures:
+            package_architecture(args.from_universal_app.resolve(), architecture, output)
+        write_checksums(output)
+        return
     sdk = capture('xcrun', '--sdk', 'macosx', '--show-sdk-path')
     environment = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='12.7', CARGO_TARGET_DIR=str(BUILD / 'cargo'))
     environment['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join([
@@ -93,7 +147,7 @@ def main():
             '-file-prefix-map', str(Path.home()) + '=/build-home',
             SOURCES / 'Launcher.swift', '-o', BUILD / ('launcher-' + arch))
 
-    app = output / 'Cloud Mail Downloader.app'
+    app = BUILD / 'universal/Cloud Mail Downloader.app'
     if app.exists():
         shutil.rmtree(app)
     macos = app / 'Contents/MacOS'
@@ -146,27 +200,22 @@ def main():
     binaries = [helpers / 'aria2c', helpers / 'cloud-mail-downloader', macos / 'CloudMailDownloader']
     for binary in binaries:
         binary.chmod(0o755)
-        validate_binary(binary)
+        validate_binary(binary, TARGETS)
         run('codesign', '--force', '--sign', '-', binary)
     run('codesign', '--force', '--sign', '-', app)
     run('codesign', '--verify', '--deep', '--strict', app)
-    run(macos / 'CloudMailDownloader', '--smoke-test')
-    staging = BUILD / 'disk-image'
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir()
-    run('ditto', app, staging / app.name)
-    (staging / 'Applications').symlink_to('/Applications')
-    shutil.copy2(SOURCES / 'Read Me.txt', staging / 'Read Me.txt')
-    image = output / ('Cloud-Mail-Downloader-' + VERSION + '-macOS-universal.dmg')
-    if image.exists():
-        image.unlink()
-    run('hdiutil', 'create', '-volname', 'Cloud Mail Downloader', '-srcfolder', staging,
-        '-format', 'UDZO', '-fs', 'HFS+', image)
-    run('hdiutil', 'verify', image)
-    checksum = hashlib.sha256(image.read_bytes()).hexdigest()
-    (output / 'SHA256SUMS.txt').write_text(checksum + '  ' + image.name + '\n')
-    print(image)
+    for architecture in architectures:
+        package_architecture(app, architecture, output)
+    write_checksums(output)
+
+
+def write_checksums(output):
+    lines = []
+    for architecture in sorted(TARGETS):
+        image = output / ('Cloud-Mail-Downloader-' + VERSION + '-macOS-' + architecture + '.dmg')
+        if image.is_file():
+            lines.append(hashlib.sha256(image.read_bytes()).hexdigest() + '  ' + image.name + '\n')
+    (output / 'SHA256SUMS.txt').write_text(''.join(lines))
 
 
 if __name__ == '__main__':

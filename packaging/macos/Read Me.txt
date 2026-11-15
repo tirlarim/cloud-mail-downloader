@@ -4,7 +4,7 @@ Cloud Mail Downloader
 2. Open it from Applications. Your download manager opens in your web browser.
 3. Click Add link, paste a public Mail.ru Cloud link, choose a folder, and add it to the queue.
 
-This version supports Intel and Apple Silicon Macs running macOS 12.7 or newer. Rust, Node.js, Homebrew and aria2 do not need to be installed separately.
+This download is for {{ARCHITECTURE}} Macs running macOS 12.7 or newer. Rust, Node.js, Homebrew and aria2 do not need to be installed separately.
 
 This first release is not notarized by Apple. If macOS blocks it, first try opening the app, then open System Settings > Privacy & Security > Open Anyway. Follow Apple's instructions: https://support.apple.com/en-us/102445
 

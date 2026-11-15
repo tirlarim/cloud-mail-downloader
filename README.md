@@ -12,11 +12,11 @@ Download files from public Mail.ru Cloud links on macOS. Add a link in your brow
 
 ## Start the application
 
-1. Open [Releases](https://github.com/tirlarim/cloud-mail-downloader/releases/latest) and download **Cloud-Mail-Downloader-0.1.0-macOS-universal.dmg** under **Assets**.
+1. Open [Releases](https://github.com/tirlarim/cloud-mail-downloader/releases/latest) and choose the DMG for your Mac: **arm64** for Apple Silicon or **x86_64** for Intel. In **Apple menu → About This Mac**, Apple Silicon models show a **Chip** field (Apple M1, M2 or newer); Intel models show an **Intel processor**.
 2. Open the DMG and drag **Cloud Mail Downloader** to **Applications**.
 3. Open **Cloud Mail Downloader** from **Applications**. The download page opens in your browser.
 
-The same download works on Intel and Apple Silicon Macs running macOS 12.7 or newer. It includes everything needed; no terminal commands or separate tools are required.
+Both downloads require macOS 12.7 or newer and include everything needed; no terminal commands or separate tools are required.
 
 This first release is not notarized by Apple. If macOS blocks it, first try opening the app, then use **System Settings → Privacy & Security → Open Anyway**. See [Apple's instructions](https://support.apple.com/en-us/102445).
 
