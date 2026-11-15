@@ -1,0 +1,6 @@
+/target
+/data
+/web-dist
+/.env
+.DS_Store
+/output
