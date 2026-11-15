@@ -15,6 +15,14 @@ async fn main() -> Result<()> {
         println!("cloud-mail-downloader {}", env!("CLOUDMAIL_VERSION"));
         return Ok(());
     }
+    let parent_pid = std::env::var("CLOUDMAIL_PARENT_PID")
+        .ok()
+        .map(|value| value.parse::<libc::pid_t>())
+        .transpose()
+        .context("CLOUDMAIL_PARENT_PID must be a positive process ID")?;
+    if let Some(parent_pid) = parent_pid {
+        ensure!(parent_pid > 0, "CLOUDMAIL_PARENT_PID must be positive");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -82,11 +90,21 @@ async fn main() -> Result<()> {
             .await
     });
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let parent_closed = async {
+        if let Some(parent_pid) = parent_pid {
+            while unsafe { libc::getppid() } == parent_pid {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
     tokio::select! {
         result=&mut coordinator=>{result??;anyhow::bail!("Download coordinator stopped unexpectedly");}
         result=&mut server=>{result??;}
         _=tokio::signal::ctrl_c()=>{}
         _=terminate.recv()=>{}
+        _=parent_closed=>{tracing::info!("Application closed; stopping download manager");}
     }
     stop.cancel();
     service.command(Command::Shutdown).await?;

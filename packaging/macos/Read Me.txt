@@ -1,0 +1,16 @@
+Cloud Mail Downloader
+
+1. Drag Cloud Mail Downloader to Applications.
+2. Open it from Applications. Your download manager opens in your web browser.
+3. Click Add link, paste a public Mail.ru Cloud link, choose a folder, and add it to the queue.
+
+This version supports Intel and Apple Silicon Macs running macOS 12.7 or newer. Rust, Node.js, Homebrew and aria2 do not need to be installed separately.
+
+This first release is not notarized by Apple. If macOS blocks it, first try opening the app, then open System Settings > Privacy & Security > Open Anyway. Follow Apple's instructions: https://support.apple.com/en-us/102445
+
+Keep the app running to continue downloads. Closing the browser tab or the app's window leaves downloads running. To stop, use Cloud Mail Downloader > Quit Cloud Mail Downloader. Previously active transfers can be resumed the next time you open the app.
+
+The queue and recovery backups are stored in:
+~/Library/Application Support/Cloud Mail Downloader/Web/data
+
+Downloaded files stay in the destination folders you select.

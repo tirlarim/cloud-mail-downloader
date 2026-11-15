@@ -12,25 +12,15 @@ Download files from public Mail.ru Cloud links on macOS. Add a link in your brow
 
 ## Start the application
 
-The current version is built from source. No prebuilt application downloads have been published yet.
+1. Open [Releases](https://github.com/tirlarim/cloud-mail-downloader/releases/latest) and download **Cloud-Mail-Downloader-0.1.0-macOS-universal.dmg** under **Assets**.
+2. Open the DMG and drag **Cloud Mail Downloader** to **Applications**.
+3. Open **Cloud Mail Downloader** from **Applications**. The download page opens in your browser.
 
-You will need:
+The same download works on Intel and Apple Silicon Macs running macOS 12.7 or newer. It includes everything needed; no terminal commands or separate tools are required.
 
-- macOS 12.7 or newer.
-- Rust 1.96 or newer.
-- Node.js 22.12 or newer and npm.
-- aria2: `brew install aria2`.
+This first release is not notarized by Apple. If macOS blocks it, first try opening the app, then use **System Settings → Privacy & Security → Open Anyway**. See [Apple's instructions](https://support.apple.com/en-us/102445).
 
-Download or clone this repository. In its root folder, run:
-
-```sh
-npm run setup
-npm run build
-cd backend
-CLOUDMAIL_WEB_DIR=../frontend/dist ./target/release/cloud-mail-downloader
-```
-
-Open **http://127.0.0.1:3040** in your browser. Keep the terminal running while using the application.
+Windows and Linux packages are not available in this release. To build from source, see [Development](CONTRIBUTING.md).
 
 ## Download a file
 
@@ -45,16 +35,13 @@ Files are saved on the computer running the application. The folder picker inclu
 
 ## Stop and restart
 
-Press **Ctrl+C** in the terminal to stop the application. Closing the browser tab alone does not stop downloads.
+Keep the app running while downloading. Closing the browser tab or the app's window leaves downloads running. Click **Open Downloads** in the app to return to the queue.
 
-To start it again, run these commands from the repository root:
+To stop downloads, choose **Cloud Mail Downloader → Quit Cloud Mail Downloader** or press **⌘Q** while the app is active. Open the app again from **Applications** to restart it.
 
-```sh
-cd backend
-CLOUDMAIL_WEB_DIR=../frontend/dist ./target/release/cloud-mail-downloader
-```
+Previously active downloads return as **Paused**; use **Resume** to continue them. Downloaded files stay in the folders you selected.
 
-Previously active downloads return as **Paused**; use **Resume** to continue them. Queue data, notes and recovery backups are stored under `backend/data/` by default. Start from the same folder to keep using that queue.
+The packaged app stores its queue, notes and recovery backups in `~/Library/Application Support/Cloud Mail Downloader/Web/data`. They remain when you update the app.
 
 ## More information
 
