@@ -8,3 +8,4 @@
 - Do not commit machine names, personal paths, private links, credentials or local operational settings.
 - This project uses ordinary filesystem cleanup in application code and tests.
 - Do not push without a user request.
+- Format GitHub Releases using `.github/RELEASE_TEMPLATE.md`: centered app logo and build metadata, a direct-download table, expandable getting-started instructions, grouped changes, and expandable SHA-256 checksums. Include only available platforms.
