@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { api } from "@/lib/api"
-import { FolderIcon, LinkIcon, PlusIcon } from "lucide-react"
+import { FolderIcon, PlusIcon } from "lucide-react"
 
 import { DestinationPicker } from "@/components/destination-picker"
 import { FileIcon } from "@/components/transfer-controls"
@@ -195,30 +195,6 @@ export function AddLinkDialog({
                   {error && (
                     <FieldError id="cloud-link-error">{error}</FieldError>
                   )}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    {[
-                      {
-                        url: "https://cloud.mail.ru/public/example/file01",
-                        label: "Use small test link (15 MiB)",
-                      },
-                    ].map(({ url, label }) => (
-                      <Button
-                        key={url}
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        className="h-auto justify-start px-0"
-                        disabled={adding}
-                        onClick={() => {
-                          changeValue(url)
-                          input.current?.focus()
-                        }}
-                      >
-                        <LinkIcon data-icon="inline-start" aria-hidden="true" />
-                        {label}
-                      </Button>
-                    ))}
-                  </div>
                 </Field>
                 {file && (
                   <>

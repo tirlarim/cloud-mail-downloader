@@ -314,8 +314,8 @@ mod tests {
             assert!(public_id(link).is_err(), "{link}");
         }
         assert_eq!(
-            public_id(" https://cloud.mail.ru/public/example/file01/?x=1 ").unwrap(),
-            "example/file01"
+            public_id(" https://cloud.mail.ru/public/example/file/?x=1 ").unwrap(),
+            "example/file"
         );
         for name in ["..", "../other", "a/b", "a\\b", "x\0y", "a:b"] {
             assert!(validate_name(name).is_err());

@@ -2,7 +2,7 @@ use super::*;
 const CHUNK: usize = 1024 * 1024;
 
 #[tokio::test]
-#[ignore = "Requires CLOUDMAIL_RECOVERY_FIXTURE pointing to the verified 15 MiB acceptance file and real Mail.ru access"]
+#[ignore = "Requires CLOUDMAIL_RECOVERY_FIXTURE and CLOUDMAIL_RECOVERY_LINK for a verified file of at least 4 MiB; uses real Mail.ru access"]
 async fn live_mailru_repair_of_a_damaged_local_copy() -> Result<()> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter("cloud_mail_downloader=debug")
@@ -11,10 +11,13 @@ async fn live_mailru_repair_of_a_damaged_local_copy() -> Result<()> {
     let path =
         std::env::var_os("CLOUDMAIL_RECOVERY_FIXTURE").context("Set CLOUDMAIL_RECOVERY_FIXTURE")?;
     let original = fs::read(path)?;
+    ensure!(
+        original.len() >= 4 * CHUNK,
+        "Live recovery fixture must be at least 4 MiB"
+    );
+    let link = std::env::var("CLOUDMAIL_RECOVERY_LINK").context("Set CLOUDMAIL_RECOVERY_LINK")?;
     let provider = Provider::new()?;
-    let remote = provider
-        .resolve("https://cloud.mail.ru/public/example/file01")
-        .await?;
+    let remote = provider.resolve(&link).await?;
     ensure!(
         original.len() as u64 == remote.total_bytes,
         "Unexpected acceptance file size"
