@@ -14,5 +14,6 @@
     "test:backend": "cd backend && cargo test --locked",
     "lint": "npm --prefix frontend run lint && cd backend && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings",
     "typecheck": "npm --prefix frontend run typecheck"
-  }
+  },
+  "license": "Beerware"
 }

@@ -79,6 +79,9 @@ def package_architecture(source_app, architecture, output):
     if app.exists():
         shutil.rmtree(app)
     shutil.copytree(source_app, app)
+    licenses = app / 'Contents/Resources/Licenses'
+    licenses.mkdir(exist_ok=True)
+    shutil.copy2(ROOT / 'LICENSE', licenses / 'project-LICENSE')
     executable = source_info['CFBundleExecutable']
     names = ['Contents/Helpers/aria2c', 'Contents/Helpers/cloud-mail-downloader', 'Contents/MacOS/' + executable]
     for name in names:
@@ -191,6 +194,7 @@ def main():
     licenses.mkdir()
     third_party.mkdir()
     source = BUILD / 'aria2/aria2-1.37.0'
+    shutil.copy2(ROOT / 'LICENSE', licenses / 'project-LICENSE')
     shutil.copy2(source / 'COPYING', licenses / 'aria2-COPYING')
     shutil.copy2(source / 'deps/wslay/COPYING', licenses / 'wslay-COPYING')
     shutil.copy2(BUILD / 'aria2/aria2-1.37.0.tar.xz', third_party / 'aria2-1.37.0.tar.xz')

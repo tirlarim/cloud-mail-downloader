@@ -2,6 +2,7 @@
 name = "cloud-mail-downloader"
 version = "0.1.0"
 edition = "2024"
+license = "Beerware"
 
 [dependencies]
 anyhow = "1"

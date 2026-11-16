@@ -48,3 +48,8 @@ The packaged app stores its queue, notes and recovery backups in `~/Library/Appl
 - [Configuration and download guarantees](backend/README.md)
 - [How checksum recovery works](backend/docs/recovery.md)
 - [Development and testing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+The project source is licensed under the [Beerware License](LICENSE). Bundled third-party components retain their own licenses; see [included components](packaging/macos/THIRD_PARTY.md).
