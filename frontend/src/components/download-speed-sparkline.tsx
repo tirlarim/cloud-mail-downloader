@@ -58,7 +58,7 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
           aria-label={`Download speed history for ${fileName}, last 60 seconds`}
           viewBox={`0 0 ${width} 28`}
           preserveAspectRatio="none"
-          className="h-7 min-w-0 flex-1"
+          className="pointer-events-none h-7 min-w-0 flex-1"
         >
           <defs>
             <clipPath id={`${id}-clip`}>
@@ -79,14 +79,6 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
                 strokeWidth="1.5"
                 vectorEffect="non-scaling-stroke"
               />
-              {samples.at(-1)?.bytesPerSecond !== null && (
-                <circle
-                  cx={xAt(samples.at(-1)?.time ?? end)}
-                  cy={yAt(samples.at(-1)?.bytesPerSecond ?? 0)}
-                  r="2.5"
-                  fill="var(--primary)"
-                />
-              )}
             </g>
           </g>
         </svg>
