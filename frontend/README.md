@@ -52,21 +52,36 @@ Build both components from the repository root with `npm run build`. Run the Rus
 
 ## Monitoring contract
 
-The backend retains history even when no page is open. The total-speed monitor
-requests a full window on opening or period change, then uses `since` to recover
-missed samples. Polling stops while details are open or the page is hidden.
+Every period is a live rolling window: 1, 5, or 30 minutes, or 3, 6, 12, or 24
+hours. The backend measures transfers every 500 ms even when no page is open.
+It retains bounded aggregates with a time-weighted mean and minimum/maximum
+rates. The chart draws the mean and a translucent extrema envelope.
 
-| Window | Poll/sample interval |
-| --- | ---: |
-| Realtime, last 30 seconds | 500 ms |
-| 1 minute | 1 s |
-| 5 minutes | 2 s |
-| 30 minutes | 10 s |
+The total monitor sends its plot width as `maxPoints` (bounded to 64–4096) and
+requests a full window on opening, resizing, period changes, or returning to
+the page. Active charts request incremental snapshots every second using
+`since`. Each response includes a live partial bucket; the client replaces the
+previous provisional tail after the previous response cursor instead of appending it.
+Queue sparklines request per-file one-minute snapshots in batches.
 
-Queue sparklines request per-file one-second samples in batches, independently
-of the lower panel. A zero rate means observed idle time; null means no reliable
-measurement. The client displays server measurements without synthesizing
-transfer data. History resets when the backend restarts; the queue persists.
+History requests and drawing have separate schedules. All charts share one
+timer and animation-frame scheduler. Horizontal movement uses
+`max(1000 / 30, durationMs * 0.5 / plotWidth)` milliseconds, with no maximum
+interval. New measurements trigger an extra draw only when the geometry changes
+by at least half a CSS pixel. Motion updates the cached SVG transform without
+rendering React on every frame. Reduced-motion preference disables this motion.
+
+Charts freeze their time range and show `Paused` when no relevant transfer is
+in the `downloading` state, including after completion. One final history read
+captures the stopped transfer; ongoing history polling and scheduled motion
+stop. A downloading transfer at zero bytes per second remains live. Queue
+polling continues to detect new transfers. Visible unfocused windows poll and
+draw at most every two seconds; hidden pages stop both. Returning immediately
+recovers server history. The main chart stops polling while details are open.
+
+A zero rate means observed idle time; null means no reliable measurement. The
+client does not synthesize transfer measurements. History resets when the
+backend restarts; the queue persists.
 
 ## Checks
 

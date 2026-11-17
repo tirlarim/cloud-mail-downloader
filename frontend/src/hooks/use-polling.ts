@@ -1,13 +1,15 @@
 import { useEffect } from "react"
+import { usePageActivity } from "./use-page-activity"
 
 // Recursive timers prevent overlapping requests; visibility changes resume immediately.
 export function usePolling(
   poll: (signal: AbortSignal, initial: boolean) => Promise<void>,
-  interval: number,
+  interval: number | null,
   enabled = true
 ) {
+  const { visible, focused } = usePageActivity()
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !visible) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let running = false
@@ -20,20 +22,17 @@ export function usePolling(
         first = false
       } finally {
         running = false
-        if (!controller.signal.aborted && !document.hidden)
-          timer = setTimeout(() => void run(), interval)
+        if (!controller.signal.aborted && !document.hidden && interval !== null)
+          timer = setTimeout(
+            () => void run(),
+            focused ? interval : Math.max(interval, 2000)
+          )
       }
     }
-    function visibility() {
-      clearTimeout(timer)
-      if (!document.hidden) void run()
-    }
-    document.addEventListener("visibilitychange", visibility)
     void run()
     return () => {
       controller.abort()
       clearTimeout(timer)
-      document.removeEventListener("visibilitychange", visibility)
     }
-  }, [poll, interval, enabled])
+  }, [poll, interval, enabled, visible, focused])
 }

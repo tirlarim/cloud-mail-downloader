@@ -20,7 +20,7 @@ import {
 import {
   SpeedHistory,
   speedPeriods,
-  type ServerSpeedPoint,
+  type SpeedSnapshot,
   type SpeedPeriod,
 } from "@/lib/speed-history"
 
@@ -36,10 +36,14 @@ export default function App() {
   const [speedHistory] = useState(() => new SpeedHistory())
   const [fileHistories] = useState(() => new Map<string, SpeedHistory>())
   const [speedPeriod, setSpeedPeriod] = useState<SpeedPeriod>("1m")
+  const [chartWidth, setChartWidth] = useState(1000)
   const [filter, setFilter] = useState<DownloadFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const selected = downloads.find(({ id }) => id === selectedId)
+  const activeCount = downloads.filter(
+    ({ status }) => status === "downloading"
+  ).length
   const comment = selected ? (drafts[selected.id] ?? selected.comment) : ""
 
   const refresh = useCallback(
@@ -88,30 +92,37 @@ export default function App() {
           initial ||
           cursor === undefined ||
           Date.now() - cursor > speedPeriods[speedPeriod].seconds * 1000
-        const response = await api<{ points: ServerSpeedPoint[] }>(
-          `/speed?period=${speedPeriod}${full ? "" : `&since=${cursor}`}`,
+        const response = await api<SpeedSnapshot>(
+          `/speed?period=${speedPeriod}&maxPoints=${chartWidth}${full ? "" : `&since=${cursor}`}`,
           { signal }
         )
         if (!signal.aborted) {
-          speedHistory.ingest(speedPeriod, response.points, full)
+          speedHistory.ingestSnapshot(speedPeriod, response, full)
         }
       } catch {
         /* Queue polling reports connection errors. */
       }
     },
-    [speedHistory, speedPeriod]
+    [speedHistory, speedPeriod, chartWidth]
   )
-  usePolling(pollSpeed, speedPeriods[speedPeriod].sampleIntervalMs, !selected)
+  usePolling(
+    pollSpeed,
+    activeCount > 0 && !connectionError ? 1000 : null,
+    !selected && !loading
+  )
 
   const visibleIds = downloads
     .filter((d) => filter === "all" || downloadGroup(d) === filter)
-    .map((d) => d.id)
+    .map((d) => `${d.id}:${d.status}`)
     .join(",")
   const pollFiles = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal, initial: boolean) => {
       if (!visibleIds) return
       try {
-        const allIds = visibleIds.split(",")
+        const allIds = visibleIds
+          .split(",")
+          .filter((entry) => initial || entry.endsWith(":downloading"))
+          .map((entry) => entry.split(":")[0])
         const batches = Array.from(
           { length: Math.ceil(allIds.length / 200) },
           (_, index) => allIds.slice(index * 200, (index + 1) * 200)
@@ -119,19 +130,20 @@ export default function App() {
         await Promise.all(
           batches.map(async (ids) => {
             const cursors = ids.map((id) => fileHistories.get(id)?.cursor("1m"))
-            const since = cursors.some((c) => c === undefined)
-              ? undefined
-              : Math.min(...(cursors as number[]))
+            const since =
+              initial || cursors.some((c) => c === undefined)
+                ? undefined
+                : Math.min(...(cursors as number[]))
             const response = await api<{
-              files: Record<string, ServerSpeedPoint[]>
+              files: Record<string, SpeedSnapshot>
             }>("/speed/files", {
               method: "POST",
               signal,
               body: JSON.stringify({ ids, since }),
             })
             if (!signal.aborted)
-              for (const [id, points] of Object.entries(response.files))
-                fileHistories.get(id)?.ingest("1m", points)
+              for (const [id, snapshot] of Object.entries(response.files))
+                fileHistories.get(id)?.ingestSnapshot("1m", snapshot, initial)
           })
         )
       } catch {
@@ -140,7 +152,11 @@ export default function App() {
     },
     [fileHistories, visibleIds]
   )
-  usePolling(pollFiles, 1000)
+  usePolling(
+    pollFiles,
+    activeCount > 0 && !connectionError ? 1000 : null,
+    !loading
+  )
 
   function selectDownload(id: string) {
     setSelectedId((current) => (current === id ? null : id))
@@ -245,6 +261,7 @@ export default function App() {
           onSelect={selectDownload}
           onAction={(id, action) => void updateDownload(id, action)}
           histories={fileHistories}
+          connected={!connectionError}
         />
 
         <div id="download-monitor" className="min-w-0">
@@ -267,12 +284,11 @@ export default function App() {
                 <DownloadSpeedChart
                   history={speedHistory}
                   currentSpeed={totalDownloadSpeed(downloads)}
-                  activeCount={
-                    downloads.filter(({ status }) => status === "downloading")
-                      .length
-                  }
+                  activeCount={activeCount}
                   period={speedPeriod}
                   onPeriodChange={setSpeedPeriod}
+                  onWidthChange={setChartWidth}
+                  connected={!connectionError}
                 />
               </Suspense>
             </Card>

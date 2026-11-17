@@ -94,15 +94,32 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | GET | `/api/destinations/volumes` | Available home/mounted roots |
 | GET | `/api/destinations/browse?id=...` | Folder, volume and child folders |
 | POST | `/api/destinations/check` | `{folderId, file}` → destination or error |
-| GET | `/api/speed?period=1m&since=...` | `{points: [{time, bytesPerSecond}]}` |
-| POST | `/api/speed/files` | `{ids: [...], since?: timestamp}` → histories by ID |
+| GET | `/api/speed?period=1m&maxPoints=1000&since=...` | Speed snapshot |
+| POST | `/api/speed/files` | `{ids: [...], since?: timestamp}` → `{files: {id: snapshot}}` |
 
-Speed history is sampled in the backend even with no open browser. Total windows:
-`realtime` (30 seconds / 500 ms), `1m` (1 second), `5m` (2 seconds), `30m`
-(10 seconds). Per-file samples cover one minute at one-second intervals. Initial
-queries include the point before the window; `since` recovers missed samples.
-Observed idle intervals return zero; unavailable intervals return null. History
-is bounded in memory and resets on service restart. Queue and file state persist.
+Speed history measures byte-counter changes every 500 ms, independently of the
+browser. Available total periods are `1m`, `5m`, `30m`, `3h`, `6h`, `12h`, and
+`24h`. Storage intervals are 500 ms, 500 ms, 1 s, 5 s, 10 s, 20 s, and 40 s
+respectively; continuous sampling needs at most about 2200 aggregates per period,
+with additional boundaries when transfers stop. The legacy
+`realtime` period remains available as a 30-second window. Per-file histories
+cover one minute at 500-ms resolution.
+
+Snapshots contain `{points, cursor, end, active, origin}`. Each point contains
+`{start, time, bytesPerSecond, minBytesPerSecond, maxBytesPerSecond}`. Averages
+are weighted by elapsed time; extrema preserve short bursts. Missing measurements
+produce null rather than zero, including in aggregates that overlap an outage.
+The current partial storage bucket is included immediately. `maxPoints` controls
+time-based response aggregation and is clamped to 64–4096 (default 1000); file
+snapshots use 160. Full windows include a boundary aggregate before the window.
+
+The final output bucket is provisional. `cursor` identifies the end of the last
+stable output bucket; a client must discard its previous points after the
+cursor used in its request before merging the incremental response. `origin` identifies the
+series lifetime and changes after a service restart. `end` freezes when the
+relevant transfer becomes inactive, while observed idle intervals remain zero
+for later recovery. History is bounded in memory and resets on service restart.
+Queue and file state persist.
 
 ## Local validation
 

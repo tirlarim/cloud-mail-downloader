@@ -261,12 +261,16 @@ async fn check(Json(q): Json<Check>) -> ApiResult<Value> {
 struct SpeedQuery {
     period: String,
     since: Option<u64>,
+    #[serde(rename = "maxPoints")]
+    max_points: Option<usize>,
 }
 async fn speed(State(s): State<AppState>, Query(q): Query<SpeedQuery>) -> ApiResult<Value> {
     let stats = s.service.stats.read().await;
-    Ok(Json(
-        json!({"points":stats.total(&q.period,q.since).ok_or_else(||anyhow::anyhow!("Unknown speed period"))?}),
-    ))
+    Ok(Json(json!(
+        stats
+            .total(&q.period, q.since, q.max_points.unwrap_or(1000))
+            .ok_or_else(|| anyhow::anyhow!("Unknown speed period"))?
+    )))
 }
 #[derive(Deserialize)]
 struct FileSpeed {

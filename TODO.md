@@ -1,0 +1,14 @@
+# TODO
+
+## Realtime speed charts
+
+- [x] Use rolling windows of 1, 5, and 30 minutes and 3, 6, 12, and 24 hours.
+- [x] Calculate render cadence from the selected duration and plot width, with no maximum interval; redraw visible data changes immediately.
+- [x] Separate server measurements, incremental history requests, and chart rendering.
+- [x] Retain bounded server aggregates with weighted averages, extrema, missing intervals, and a live partial bucket.
+- [x] Freeze inactive charts with a Paused overlay and stop their scheduled work.
+- [x] Reduce updates outside focus, suspend hidden pages, and recover history on return.
+- [x] Share scheduling across total and per-file charts and preserve keyboard inspection.
+- [x] Update monitoring documentation and pass local tests, lint, and builds.
+
+Verified locally with frontend tests, TypeScript, ESLint, Rust tests, fmt, clippy, and production builds. Browser checks used synthetic data and covered pause/resume, period selection, keyboard inspection, mobile layout, focus, visibility, reduced motion, and visible changes on long windows.

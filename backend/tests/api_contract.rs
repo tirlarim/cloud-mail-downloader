@@ -93,6 +93,14 @@ async fn api_guards_and_queue_recovery() -> Result<()> {
         (
             "localhost:3040",
             None,
+            "GET",
+            "/api/speed?period=24h&maxPoints=64",
+            None,
+            StatusCode::OK,
+        ),
+        (
+            "localhost:3040",
+            None,
             "POST",
             "/api/downloads/recovered/actions",
             Some("application/json"),
@@ -114,6 +122,25 @@ async fn api_guards_and_queue_recovery() -> Result<()> {
             .oneshot(request.body(Body::from("{\"action\":\"unknown\"}"))?)
             .await?;
         assert_eq!(response.status(), expected, "{method} {path}");
+    }
+    for period in ["1m", "5m", "30m", "3h", "6h", "12h", "24h"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/speed?period={period}&maxPoints=0"))
+                    .header("host", "localhost:3040")
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1_000_000).await?;
+        let snapshot: serde_json::Value = serde_json::from_slice(&body)?;
+        assert_eq!(snapshot["active"], false);
+        assert!(snapshot["origin"].is_u64());
+        assert!(snapshot["end"].is_u64());
+        assert!(snapshot["cursor"].is_u64());
+        assert!(snapshot["points"].as_array().unwrap().len() <= 67);
     }
     service
         .command(Command::Comment(

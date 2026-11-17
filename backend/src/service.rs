@@ -138,6 +138,7 @@ impl Coordinator {
                     let Some(request)=request else { break; };
                     if matches!(request.command,Command::Shutdown) { let _=request.reply.send(Ok(())); break; }
                     let result=self.handle(request.command).await;
+                    self.stats.write().await.update_activity(&self.jobs);
                     *self.view.write().await=self.jobs.clone();
                     let _=request.reply.send(result);
                 }

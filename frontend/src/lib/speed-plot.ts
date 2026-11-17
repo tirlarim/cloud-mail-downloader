@@ -8,12 +8,19 @@ export function speedPaths(
 ) {
   const strokes: string[] = []
   const areas: string[] = []
+  const ranges: string[] = []
+  let upper: string[] = []
+  let lower: string[] = []
   let segment = ""
   let firstX = 0
   let previousX = 0
   let previousY = 0
 
   function finishSegment() {
+    if (upper.length > 1)
+      ranges.push(`M${upper.join("L")}L${lower.reverse().join("L")}Z`)
+    upper = []
+    lower = []
     if (previousX > firstX && segment) {
       strokes.push(segment)
       areas.push(segment + `V${bottom}H${firstX}Z`)
@@ -21,7 +28,12 @@ export function speedPaths(
     segment = ""
   }
 
-  for (const { time, bytesPerSecond } of samples) {
+  for (const {
+    time,
+    bytesPerSecond,
+    minBytesPerSecond,
+    maxBytesPerSecond,
+  } of samples) {
     if (bytesPerSecond === null) {
       finishSegment()
       continue
@@ -29,6 +41,8 @@ export function speedPaths(
 
     const x = xAt(time)
     const y = yAt(bytesPerSecond)
+    upper.push(`${x} ${yAt(maxBytesPerSecond ?? bytesPerSecond)}`)
+    lower.push(`${x} ${yAt(minBytesPerSecond ?? bytesPerSecond)}`)
     if (segment) {
       const middle = (previousX + x) / 2
       // Flat tangents join at each measured value and stay within its range.
@@ -42,5 +56,9 @@ export function speedPaths(
   }
 
   finishSegment()
-  return { line: strokes.join(""), area: areas.join("") }
+  return {
+    line: strokes.join(""),
+    area: areas.join(""),
+    range: ranges.join(""),
+  }
 }

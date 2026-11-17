@@ -205,6 +205,7 @@ type DownloadQueueProps = {
   onSelect: (id: string) => void
   onAction: (id: string, action: DownloadAction) => void
   histories: ReadonlyMap<string, SpeedHistory>
+  connected: boolean
 }
 
 function RowProgress({ download }: { download: Download }) {
@@ -242,6 +243,7 @@ export function DownloadQueue({
   onSelect,
   onAction,
   histories,
+  connected,
 }: DownloadQueueProps) {
   const [widths, setWidths] = useState<ColumnWidths>({})
   const counts = { all: downloads.length, active: 0, completed: 0, errors: 0 }
@@ -371,6 +373,7 @@ export function DownloadQueue({
                               history={history}
                               fileName={download.name}
                               speed={speed}
+                              connected={connected}
                             />
                           </div>
                         )}
@@ -385,6 +388,7 @@ export function DownloadQueue({
                           history={history}
                           fileName={download.name}
                           speed={speed}
+                          connected={connected}
                         />
                       ) : speed === null ? (
                         "—"
