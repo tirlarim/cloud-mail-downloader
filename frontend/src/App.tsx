@@ -224,14 +224,14 @@ export default function App() {
             </div>
             <span className="text-sm font-semibold">Cloud Mail Downloader</span>
           </div>
-          <div className="flex w-full items-center justify-between gap-3 sm:ml-auto sm:w-auto">
-            <Badge variant={connectionError ? "destructive" : "secondary"}>
-              {loading
-                ? "Connecting…"
-                : connectionError
-                  ? "Disconnected"
-                  : "Connected"}
-            </Badge>
+          <Badge variant={connectionError ? "destructive" : "secondary"}>
+            {loading
+              ? "Connecting…"
+              : connectionError
+                ? "Disconnected"
+                : "Connected"}
+          </Badge>
+          <div className="ml-auto flex items-center">
             <ThemeToggle />
           </div>
         </div>
