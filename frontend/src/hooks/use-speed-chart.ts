@@ -6,14 +6,13 @@ import {
   type RefObject,
 } from "react"
 import { ChartScheduler, chartRenderInterval } from "@/lib/chart-scheduler"
+import { chartTranslation, chartViewEnd } from "@/lib/chart-motion"
 import {
   type SpeedHistory,
   type SpeedPeriod,
   type SpeedView,
   speedPeriods,
-  liveSampleIntervalMs,
 } from "@/lib/speed-history"
-import { usePageActivity } from "./use-page-activity"
 
 const scheduler = new ChartScheduler({
   now: () => performance.now(),
@@ -52,10 +51,9 @@ export function useSpeedChart(
 ) {
   const [view, setView] = useState(() => history.window(period))
   const drawn = useRef(view)
-  const activity = usePageActivity()
   const duration = speedPeriods[period].seconds * 1000
   useEffect(() => {
-    if (!activity.visible || width <= 0) return
+    if (width <= 0) return
     let force = true
     let pending: SpeedView | undefined
     const subscription = scheduler.subscribe(() => {
@@ -80,7 +78,7 @@ export function useSpeedChart(
         (Math.abs(next.end - previous.end) * width) / duration >= 0.5
       ) {
         pending = next
-        subscription.request(activity.focused ? 0 : 2000)
+        subscription.request()
       } else {
         pending = undefined
       }
@@ -91,15 +89,7 @@ export function useSpeedChart(
       unsubscribe()
       subscription.dispose()
     }
-  }, [
-    history,
-    period,
-    width,
-    height,
-    duration,
-    activity.visible,
-    activity.focused,
-  ])
+  }, [history, period, width, height, duration])
   return view
 }
 
@@ -110,24 +100,44 @@ export function useChartMotion(
   width: number,
   active: boolean
 ) {
-  const { visible, focused, reducedMotion } = usePageActivity()
+  const latest = useRef(end)
+  const viewEnd = useRef(-Infinity)
+  const repaint = useRef<(() => void) | undefined>(undefined)
+  // New SVG paths use a new time anchor. Compensate before paint, without
+  // resetting the viewport or restarting its animation subscription.
+  useLayoutEffect(() => {
+    latest.current = end
+    repaint.current?.()
+  }, [end])
   useLayoutEffect(() => {
     const group = trace.current
     if (!group) return
-    group.removeAttribute("transform")
-    if (!visible || !active || reducedMotion || !width) return
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
     const draw = () => {
-      const now = Math.max(end, performance.now() - liveSampleIntervalMs)
-      group.setAttribute(
-        "transform",
-        `translate(${((end - now) * width) / duration} 0)`
-      )
+      viewEnd.current =
+        active && !motion.matches
+          ? chartViewEnd(viewEnd.current, performance.now(), latest.current)
+          : latest.current
+      const transform = `translate(${chartTranslation(latest.current, viewEnd.current, duration, width)} 0)`
+      if (group.getAttribute("transform") !== transform)
+        group.setAttribute("transform", transform)
     }
-    const subscription = scheduler.subscribe(
-      draw,
-      chartRenderInterval(duration, width, focused)
-    )
-    subscription.request()
-    return () => subscription.dispose()
-  }, [trace, end, duration, width, active, visible, focused, reducedMotion])
+    repaint.current = draw
+    let subscription: ReturnType<typeof scheduler.subscribe> | undefined
+    const restart = () => {
+      subscription?.dispose()
+      draw()
+      subscription =
+        active && width > 0 && !motion.matches
+          ? scheduler.subscribe(draw, chartRenderInterval(duration, width))
+          : undefined
+    }
+    restart()
+    motion.addEventListener("change", restart)
+    return () => {
+      repaint.current = undefined
+      subscription?.dispose()
+      motion.removeEventListener("change", restart)
+    }
+  }, [trace, duration, width, active])
 }

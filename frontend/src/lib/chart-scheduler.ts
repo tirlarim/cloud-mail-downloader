@@ -1,13 +1,5 @@
-export function chartRenderInterval(
-  duration: number,
-  width: number,
-  focused = true
-) {
-  return Math.max(
-    1000 / 30,
-    (duration * 0.5) / Math.max(width, 1),
-    focused ? 0 : 2000
-  )
+export function chartRenderInterval(duration: number, width: number) {
+  return Math.max(1000 / 30, (duration * 0.5) / Math.max(width, 1))
 }
 
 export type FrameClock = {
@@ -18,7 +10,7 @@ export type FrameClock = {
   cancelFrame: (id: number) => void
 }
 
-type Entry = { draw: () => void; interval: number; next: number; last: number }
+type Entry = { draw: () => void; interval: number; next: number }
 
 // All plots share one timer and request only frames that can change the image.
 export class ChartScheduler {
@@ -35,16 +27,12 @@ export class ChartScheduler {
       draw,
       interval,
       next: this.clock.now() + interval,
-      last: -Infinity,
     }
     this.entries.add(entry)
     this.schedule()
     return {
-      request: (minimumInterval = 0) => {
-        entry.next = Math.min(
-          entry.next,
-          Math.max(this.clock.now(), entry.last + minimumInterval)
-        )
+      request: () => {
+        entry.next = Math.min(entry.next, this.clock.now())
         this.schedule()
       },
       dispose: () => {
@@ -71,8 +59,11 @@ export class ChartScheduler {
           const now = this.clock.now()
           for (const entry of [...this.entries]) {
             if (!this.entries.has(entry) || entry.next > now) continue
-            entry.last = now
-            entry.next = now + entry.interval
+            entry.next = Number.isFinite(entry.interval)
+              ? entry.next +
+                (Math.floor((now - entry.next) / entry.interval) + 1) *
+                  entry.interval
+              : Infinity
             entry.draw()
           }
           this.schedule()

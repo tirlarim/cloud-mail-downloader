@@ -7,7 +7,8 @@
 - [x] Separate server measurements, incremental history requests, and chart rendering.
 - [x] Retain bounded server aggregates with weighted averages, extrema, missing intervals, and a live partial bucket.
 - [x] Freeze inactive charts with a Paused overlay and stop their scheduled work.
-- [x] Reduce updates outside focus, suspend hidden pages, and recover history on return.
+- [x] Roll back focus and visibility throttling so window transitions do not restart charts or polling.
+- [x] Keep a continuous buffered viewport across snapshots without revealing unmeasured time.
 - [x] Share scheduling across total and per-file charts and preserve keyboard inspection.
 - [x] Preserve the released chart line and gradient fill without an extrema envelope.
 - [x] Update monitoring documentation and pass local tests, lint, and builds.

@@ -42,7 +42,7 @@ Build both components from the repository root with `npm run build`. Run the Rus
 
 - `src/components`: download queue, details, add-link flow and speed charts.
 - `src/components/ui`: shared shadcn components.
-- `src/hooks/use-polling.ts`: requests without overlap and visibility handling.
+- `src/hooks/use-polling.ts`: requests without overlap.
 - `src/lib/api.ts`: JSON transport and server error handling.
 - `src/lib/downloads.ts`: download types, labels and formatting.
 - `src/lib/destinations.ts`: host folder API adapter.
@@ -58,8 +58,8 @@ It retains bounded aggregates with a time-weighted mean and minimum/maximum
 rates. The chart keeps the released smooth line and subtle gradient fill.
 
 The total monitor sends its plot width as `maxPoints` (bounded to 64–4096) and
-requests a full window on opening, resizing, period changes, or returning to
-the page. Active charts request incremental snapshots every second using
+requests a full window on opening, resizing, or period changes.
+Active charts request incremental snapshots every 500 ms using
 `since`. Each response includes a live partial bucket; the client replaces the
 previous provisional tail after the previous response cursor instead of appending it.
 Queue sparklines request per-file one-minute snapshots in batches.
@@ -70,14 +70,19 @@ timer and animation-frame scheduler. Horizontal movement uses
 interval. New measurements trigger an extra draw only when the geometry changes
 by at least half a CSS pixel. Motion updates the cached SVG transform without
 rendering React on every frame. Reduced-motion preference disables this motion.
+Playback stays one second behind the clock to reveal already measured segments
+smoothly. The viewport never moves past the last received sample, and snapshot
+updates compensate their new geometry anchor before paint. Scheduled deadlines
+retain their cadence rather than accumulating an extra animation frame each time.
 
 Charts freeze their time range and show `Paused` when no relevant transfer is
 in the `downloading` state, including after completion. One final history read
 captures the stopped transfer; ongoing history polling and scheduled motion
 stop. A downloading transfer at zero bytes per second remains live. Queue
-polling continues to detect new transfers. Visible unfocused windows poll and
-draw at most every two seconds; hidden pages stop both. Returning immediately
-recovers server history. The main chart stops polling while details are open.
+polling continues to detect new transfers. Focus and visibility do not change
+application polling, subscriptions, or render cadence. The browser controls
+background timer and animation-frame scheduling; incremental snapshots recover
+missed measurements. The main chart stops polling while details are open.
 
 A zero rate means observed idle time; null means no reliable measurement. The
 client does not synthesize transfer measurements. History resets when the

@@ -19,6 +19,7 @@ import {
 } from "@/lib/downloads"
 import {
   SpeedHistory,
+  liveSampleIntervalMs,
   speedPeriods,
   type SpeedSnapshot,
   type SpeedPeriod,
@@ -107,7 +108,7 @@ export default function App() {
   )
   usePolling(
     pollSpeed,
-    activeCount > 0 && !connectionError ? 1000 : null,
+    activeCount > 0 && !connectionError ? liveSampleIntervalMs : null,
     !selected && !loading
   )
 
@@ -154,7 +155,7 @@ export default function App() {
   )
   usePolling(
     pollFiles,
-    activeCount > 0 && !connectionError ? 1000 : null,
+    activeCount > 0 && !connectionError ? liveSampleIntervalMs : null,
     !loading
   )
 

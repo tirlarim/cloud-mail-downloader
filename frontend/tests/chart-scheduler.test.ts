@@ -49,8 +49,6 @@ test("cadence follows duration and plot width without a maximum interval", () =>
   assert.equal(chartRenderInterval(86400000, 500), 86400)
   assert.equal(chartRenderInterval(60000, 1000), 1000 / 30)
   assert.equal(chartRenderInterval(300000, 1000), 150)
-  assert.equal(chartRenderInterval(60000, 1000, false), 2000)
-  assert.equal(chartRenderInterval(86400000, 1000, false), 43200)
 })
 
 test("plots share a timer and disposing paused or hidden plots cancels all work", () => {
@@ -69,7 +67,7 @@ test("plots share a timer and disposing paused or hidden plots cancels all work"
   assert.equal(draws, 2)
 })
 
-test("visible data changes get an extra frame and unfocused requests are coalesced", () => {
+test("visible data changes get an extra frame and requests can be coalesced", () => {
   const time = fakeClock()
   const scheduler = new ChartScheduler(time.clock)
   let draws = 0
@@ -78,10 +76,8 @@ test("visible data changes get an extra frame and unfocused requests are coalesc
   plot.request()
   time.advance(2)
   assert.equal(draws, 1)
-  plot.request(2000)
-  plot.request(2000)
-  time.advance(1998)
-  assert.equal(draws, 1)
+  plot.request()
+  plot.request()
   time.advance(2)
   assert.equal(draws, 2)
   assert.equal(time.pending.size, 0)
@@ -89,4 +85,14 @@ test("visible data changes get an extra frame and unfocused requests are coalesc
   time.advance(0)
   plot.dispose()
   assert.equal(time.pending.size, 0)
+})
+
+test("animation deadlines do not drift by an extra frame on every draw", () => {
+  const time = fakeClock()
+  const scheduler = new ChartScheduler(time.clock)
+  let draws = 0
+  const plot = scheduler.subscribe(() => draws++, 100)
+  time.advance(1002)
+  assert.equal(draws, 10)
+  plot.dispose()
 })
