@@ -9,6 +9,7 @@
 - [x] Freeze inactive charts with a Paused overlay and stop their scheduled work.
 - [x] Reduce updates outside focus, suspend hidden pages, and recover history on return.
 - [x] Share scheduling across total and per-file charts and preserve keyboard inspection.
+- [x] Preserve the released chart line and gradient fill without an extrema envelope.
 - [x] Update monitoring documentation and pass local tests, lint, and builds.
 
 Verified locally with frontend tests, TypeScript, ESLint, Rust tests, fmt, clippy, and production builds. Browser checks used synthetic data and covered pause/resume, period selection, keyboard inspection, mobile layout, focus, visibility, reduced motion, and visible changes on long windows.

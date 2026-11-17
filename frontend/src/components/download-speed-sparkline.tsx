@@ -71,7 +71,6 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
           </defs>
           <g clipPath={`url(#${id}-clip)`}>
             <g ref={trace}>
-              <path d={paths.range} fill="var(--primary)" fillOpacity={0.15} />
               <path d={paths.area} fill={`url(#${id}-fill)`} />
               <path
                 d={paths.line}

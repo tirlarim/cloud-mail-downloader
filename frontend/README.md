@@ -55,7 +55,7 @@ Build both components from the repository root with `npm run build`. Run the Rus
 Every period is a live rolling window: 1, 5, or 30 minutes, or 3, 6, 12, or 24
 hours. The backend measures transfers every 500 ms even when no page is open.
 It retains bounded aggregates with a time-weighted mean and minimum/maximum
-rates. The chart draws the mean and a translucent extrema envelope.
+rates. The chart keeps the released smooth line and subtle gradient fill.
 
 The total monitor sends its plot width as `maxPoints` (bounded to 64–4096) and
 requests a full window on opening, resizing, period changes, or returning to
