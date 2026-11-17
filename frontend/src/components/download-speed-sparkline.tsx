@@ -70,7 +70,7 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
             </linearGradient>
           </defs>
           <g clipPath={`url(#${id}-clip)`}>
-            <g ref={trace}>
+            <g ref={trace} opacity={speed === null ? 0.75 : 1}>
               <path d={paths.area} fill={`url(#${id}-fill)`} />
               <path
                 d={paths.line}
@@ -89,17 +89,6 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
               )}
             </g>
           </g>
-          {speed === null && (
-            <text
-              x={width / 2}
-              y={15}
-              textAnchor="middle"
-              fill="currentColor"
-              className="text-[10px] text-muted-foreground"
-            >
-              Paused
-            </text>
-          )}
         </svg>
       )}
     </div>

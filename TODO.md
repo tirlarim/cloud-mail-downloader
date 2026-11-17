@@ -6,7 +6,7 @@
 - [x] Calculate render cadence from the selected duration and plot width, with no maximum interval; redraw visible data changes immediately.
 - [x] Separate server measurements, incremental history requests, and chart rendering.
 - [x] Retain bounded server aggregates with weighted averages, extrema, missing intervals, and a live partial bucket.
-- [x] Freeze inactive charts with a Paused overlay and stop their scheduled work.
+- [x] Freeze inactive charts with a compact Paused header badge and stop their scheduled work.
 - [x] Roll back focus and visibility throttling so window transitions do not restart charts or polling.
 - [x] Keep a continuous buffered viewport across snapshots without revealing unmeasured time.
 - [x] Share scheduling across total and per-file charts and preserve keyboard inspection.

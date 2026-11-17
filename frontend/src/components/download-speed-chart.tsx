@@ -9,13 +9,22 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react"
+import { PauseIcon } from "lucide-react"
+import { cn } from "cn"
 
+import { Badge } from "@/components/ui/badge"
 import {
   CardAction,
   CardContent,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import {
   Select,
   SelectContent,
@@ -94,6 +103,10 @@ export default memo(function DownloadSpeedChart({
     [end, samples, peak]
   )
   const paused = activeCount === 0
+  const empty =
+    connected &&
+    paused &&
+    !samples.some(({ bytesPerSecond }) => bytesPerSecond !== null)
   const unit =
     [1024 ** 4, 1024 ** 3, 1024 ** 2, 1024].find(
       (size) => latest.peak >= size
@@ -115,9 +128,17 @@ export default memo(function DownloadSpeedChart({
     >
       <CardHeader className="flex flex-wrap items-start justify-between gap-3 px-0">
         <div className="grid gap-1">
-          <CardTitle>
-            <h2>Total download speed</h2>
-          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle>
+              <h2>Total download speed</h2>
+            </CardTitle>
+            {connected && paused && (
+              <Badge variant="secondary" role="status">
+                <PauseIcon data-icon="inline-start" aria-hidden="true" />
+                Paused
+              </Badge>
+            )}
+          </div>
           <p className="flex items-baseline gap-1.5 text-3xl font-normal tracking-tight tabular-nums">
             {speedValue}
             <span className="text-sm tracking-normal text-muted-foreground">
@@ -125,7 +146,10 @@ export default memo(function DownloadSpeedChart({
             </span>
           </p>
           <p className="text-xs text-muted-foreground">
-            All downloads · {activeCount} downloading
+            All downloads ·{" "}
+            {connected && paused
+              ? "No active transfers"
+              : `${activeCount} downloading`}
           </p>
         </div>
         <CardAction>
@@ -153,7 +177,14 @@ export default memo(function DownloadSpeedChart({
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-1 px-0">
-        <span className="ps-9 text-xs text-muted-foreground">{unitLabel}</span>
+        <span
+          className={cn(
+            "ps-9 text-xs text-muted-foreground",
+            empty && "invisible"
+          )}
+        >
+          {unitLabel}
+        </span>
         <SpeedPlot
           key={period}
           period={period}
@@ -164,6 +195,7 @@ export default memo(function DownloadSpeedChart({
           width={width}
           paused={paused}
           connected={connected}
+          empty={empty}
         />
         <footer className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
           <span>Average {average === null ? "—" : formatSpeed(average)}</span>
@@ -183,6 +215,7 @@ function SpeedPlot({
   width,
   paused,
   connected,
+  empty,
 }: {
   period: SpeedPeriod
   samples: SpeedSample[]
@@ -192,6 +225,7 @@ function SpeedPlot({
   width: number
   paused: boolean
   connected: boolean
+  empty: boolean
 }) {
   const id = useId()
   const trace = useRef<SVGGElement>(null)
@@ -280,7 +314,7 @@ function SpeedPlot({
         !connected ? "disconnected" : paused ? "paused" : "live"
       }
     >
-      {width > 0 && (
+      {width > 0 && !empty && (
         <svg
           className="block h-full w-full rounded-sm text-muted-foreground focus-visible:outline-ring"
           viewBox={`0 0 ${width} ${height}`}
@@ -336,7 +370,7 @@ function SpeedPlot({
             )
           })}
           <g clipPath={`url(#${id}-clip)`}>
-            <g ref={trace}>
+            <g ref={trace} opacity={paused && connected ? 0.75 : 1}>
               <path d={paths.area} fill={`url(#${id}-fill)`} />
               <path
                 d={paths.line}
@@ -397,12 +431,22 @@ function SpeedPlot({
           ))}
         </svg>
       )}
-      {width > 0 && (paused || !connected) && (
+      {empty && (
+        <Empty className="h-full p-0">
+          <EmptyHeader>
+            <EmptyTitle>No download activity yet</EmptyTitle>
+            <EmptyDescription>
+              History appears when a download starts.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {width > 0 && !connected && (
         <p
           role="status"
           className="pointer-events-none absolute inset-0 grid place-items-center text-3xl text-muted-foreground"
         >
-          {connected ? "Paused" : "Disconnected"}
+          Disconnected
         </p>
       )}
       {width > 0 && !paused && connected && !paths.line && (
