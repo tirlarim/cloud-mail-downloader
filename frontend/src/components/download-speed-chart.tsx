@@ -88,7 +88,7 @@ export default memo(function DownloadSpeedChart({
     observer.observe(element)
     return () => observer.disconnect()
   }, [onWidthChange])
-  const { samples, average, peak, end } = useSpeedChart(
+  const { samples, average, peak, end, origin } = useSpeedChart(
     history,
     period,
     width - 44,
@@ -196,6 +196,7 @@ export default memo(function DownloadSpeedChart({
           paused={paused}
           connected={connected}
           empty={empty}
+          historyLoaded={origin !== undefined}
         />
         <footer className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
           <span>Average {average === null ? "—" : formatSpeed(average)}</span>
@@ -216,6 +217,7 @@ function SpeedPlot({
   paused,
   connected,
   empty,
+  historyLoaded,
 }: {
   period: SpeedPeriod
   samples: SpeedSample[]
@@ -226,6 +228,7 @@ function SpeedPlot({
   paused: boolean
   connected: boolean
   empty: boolean
+  historyLoaded: boolean
 }) {
   const id = useId()
   const trace = useRef<SVGGElement>(null)
@@ -434,10 +437,16 @@ function SpeedPlot({
       {empty && (
         <Empty className="h-full p-0">
           <EmptyHeader>
-            <EmptyTitle>No download activity yet</EmptyTitle>
-            <EmptyDescription>
-              History appears when a download starts.
-            </EmptyDescription>
+            <EmptyTitle>
+              {historyLoaded
+                ? "No speed history available"
+                : "Loading speed history…"}
+            </EmptyTitle>
+            {historyLoaded && (
+              <EmptyDescription>
+                History appears when a download starts.
+              </EmptyDescription>
+            )}
           </EmptyHeader>
         </Empty>
       )}

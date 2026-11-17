@@ -70,6 +70,7 @@ pub struct Snapshot {
 
 struct Series {
     points: VecDeque<Point>,
+    paused_points: VecDeque<Point>,
     origin: u64,
     start: u64,
     last: u64,
@@ -87,6 +88,7 @@ impl Series {
     fn new(now: u64, window: u64, interval: u64) -> Self {
         Self {
             points: VecDeque::from([Point::missing(now)]),
+            paused_points: VecDeque::from([Point::missing(now)]),
             origin: now,
             start: now,
             last: now,
@@ -124,9 +126,15 @@ impl Series {
         self.max = 0.0;
     }
     fn set_active(&mut self, active: bool) {
+        if self.active == active {
+            return;
+        }
         if self.active && !active {
             self.paused_at = self.last;
             self.flush();
+            self.paused_points.clone_from(&self.points);
+        } else {
+            self.paused_points.clear();
         }
         self.active = active;
     }
@@ -158,17 +166,19 @@ impl Series {
         };
         let start = end.saturating_sub(self.window);
         let since = since.filter(|&time| time <= end);
-        let index = self
-            .points
-            .iter()
-            .rposition(|p| p.time < start)
-            .unwrap_or(0);
+        // Keep the stopped viewport independent of the rolling idle samples.
+        let stored = if self.active {
+            &self.points
+        } else {
+            &self.paused_points
+        };
+        let index = stored.iter().rposition(|p| p.time < start).unwrap_or(0);
         let max_points = max_points.clamp(64, 4096) as u64;
         let step = self.window.div_ceil(max_points).div_ceil(self.interval) * self.interval;
-        let pending = (self.last > self.start).then(|| self.pending());
+        let pending = (self.active && self.last > self.start).then(|| self.pending());
         let mut points: Vec<Point> = Vec::new();
         let mut key = None;
-        for point in self.points.iter().skip(index).chain(pending.iter()) {
+        for point in stored.iter().skip(index).chain(pending.iter()) {
             if point.time > end || since.is_some_and(|time| point.time <= time) {
                 continue;
             }
@@ -372,5 +382,30 @@ mod tests {
             resumed.points.last().unwrap().bytes_per_second,
             Some(1000.0)
         );
+    }
+
+    #[test]
+    fn stopped_history_survives_idle_expiration_and_full_reload() {
+        let mut series = Series::new(0, 60_000, 500);
+        series.record(500, 500, true, true);
+        series.record(1000, 1000, true, true);
+        series.set_active(false);
+        let frozen = series.read(None, 160);
+        for time in (1500..=600_000).step_by(500) {
+            series.record(time, 0, true, false);
+        }
+        let reloaded = series.read(None, 160);
+        assert_eq!(reloaded.points, frozen.points);
+        assert_eq!(reloaded.end, frozen.end);
+        assert!(!reloaded.active);
+        assert!(series.points.len() <= 123);
+        assert!(series.paused_points.len() <= 123);
+
+        series.record(600_500, 500, true, true);
+        let resumed = series.read(None, 160);
+        assert!(resumed.active);
+        assert_eq!(resumed.end, 600_500);
+        assert!(series.paused_points.is_empty());
+        assert!(resumed.points.iter().all(|point| point.time > frozen.end));
     }
 }

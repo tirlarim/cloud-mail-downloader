@@ -117,7 +117,9 @@ The final output bucket is provisional. `cursor` identifies the end of the last
 stable output bucket; a client must discard its previous points after the
 cursor used in its request before merging the incremental response. `origin` identifies the
 series lifetime and changes after a service restart. `end` freezes when the
-relevant transfer becomes inactive, while observed idle intervals remain zero
+relevant transfer becomes inactive. A separate bounded copy preserves that
+stopped viewport until transfer resumes or the service restarts, so a full page
+reload does not lose it while rolling idle samples expire. Observed idle intervals remain zero
 for later recovery. History is bounded in memory and resets on service restart.
 Queue and file state persist.
 

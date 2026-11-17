@@ -92,3 +92,27 @@ test("server restart clears older history and idle snapshots do not notify repea
   assert.equal(history.window("1m").average, 0)
   assert.equal(changes, 2)
 })
+
+test("a fresh page restores a frozen window older than its rolling duration", () => {
+  const end = Date.now() - 10 * 60_000
+  const history = new SpeedHistory()
+  assert.equal(history.window("1m").origin, undefined)
+  history.ingestSnapshot(
+    "1m",
+    snapshot({
+      end,
+      active: false,
+      cursor: end - 1000,
+      points: [
+        { start: end - 2000, time: end - 1000, bytesPerSecond: 1000 },
+        { start: end - 1000, time: end, bytesPerSecond: 2000 },
+      ],
+    })
+  )
+  const restored = history.window("1m")
+  assert.equal(restored.samples.length, 2)
+  assert.equal(restored.average, 1500)
+  assert.equal(restored.active, false)
+  assert.equal(restored.origin, origin)
+  assert.equal(restored.end, end - performance.timeOrigin)
+})

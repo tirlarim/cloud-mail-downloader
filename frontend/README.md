@@ -78,7 +78,9 @@ retain their cadence rather than accumulating an extra animation frame each time
 Charts freeze their time range and show `Paused` when no relevant transfer is
 in the `downloading` state, including after completion. The total monitor uses
 a small status badge beside its title and keeps the frozen trace at 75% opacity.
-Empty history shows a short waiting message. Per-file traces use the existing
+Loading and unavailable history have separate messages. The server preserves
+the stopped viewport during idle time so refreshing the page restores it.
+Per-file traces use the existing
 queue status badge instead of text over the line. One final history read
 captures the stopped transfer; ongoing history polling and scheduled motion
 stop. A downloading transfer at zero bytes per second remains live. Queue

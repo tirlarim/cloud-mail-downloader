@@ -9,6 +9,7 @@
 - [x] Freeze inactive charts with a compact Paused header badge and stop their scheduled work.
 - [x] Roll back focus and visibility throttling so window transitions do not restart charts or polling.
 - [x] Keep a continuous buffered viewport across snapshots without revealing unmeasured time.
+- [x] Preserve frozen history across page reloads during idle time and distinguish unavailable history from loading.
 - [x] Share scheduling across total and per-file charts and preserve keyboard inspection.
 - [x] Preserve the released chart line and gradient fill without an extrema envelope.
 - [x] Update monitoring documentation and pass local tests, lint, and builds.
