@@ -117,6 +117,7 @@ export function DownloadDetails({
       : null
   const verification = verificationStatus(download)
   const failure = failureMessage(download)
+  const sourceUrl = `https://cloud.mail.ru/public/${download.publicId}`
 
   return (
     <section id="download-details" aria-labelledby="download-details-title">
@@ -260,6 +261,20 @@ export function DownloadDetails({
               </DetailField>
               <DetailField label="Save path">
                 <CopyPath path={download.savePath} label="Copy file path" />
+              </DetailField>
+              <DetailField label="Mail.ru link">
+                <Button
+                  variant="link"
+                  nativeButton={false}
+                  render={
+                    <a href={sourceUrl} target="_blank" rel="noreferrer" />
+                  }
+                  className="h-auto max-w-full justify-start p-0 text-left whitespace-normal"
+                >
+                  <code className="min-w-0 font-mono text-xs font-normal wrap-anywhere underline">
+                    {sourceUrl}
+                  </code>
+                </Button>
               </DetailField>
               <DetailField label="Save directory">
                 <CopyPath
