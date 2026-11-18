@@ -141,12 +141,14 @@ export function DownloadDetails({
             </div>
           </div>
           <CardAction className="col-span-full col-start-1 row-span-1 row-start-3 flex items-center gap-2 self-center sm:col-span-1 sm:col-start-2 sm:row-start-2">
-            <TransferAction download={download} onAction={onAction} />
+            {download.status !== "missing" && (
+              <TransferAction download={download} onAction={onAction} />
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Clear selection"
-              title="Show total speed"
+              aria-label="Close download details"
+              title="Close download details"
               onClick={onClearSelection}
             >
               <XIcon aria-hidden="true" />
