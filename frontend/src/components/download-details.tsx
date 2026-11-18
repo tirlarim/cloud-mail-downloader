@@ -229,11 +229,13 @@ export function DownloadDetails({
                 <span aria-live="polite">
                   <Badge
                     variant={
-                      verification === "Mismatch"
-                        ? "destructive"
-                        : verification === "Pending"
-                          ? "outline"
-                          : "secondary"
+                      verification === "Verified"
+                        ? "success"
+                        : verification === "Mismatch"
+                          ? "destructive"
+                          : verification === "Pending"
+                            ? "outline"
+                            : "secondary"
                     }
                   >
                     {verification}
