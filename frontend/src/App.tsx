@@ -249,9 +249,9 @@ export default function App() {
           <AddLinkDialog onAdd={addDownload} />
         </div>
 
-        {(connectionError || actionError) && (
+        {actionError && (
           <p role="alert" className="text-sm text-destructive">
-            {connectionError ?? actionError}
+            {actionError}
           </p>
         )}
         {loading && (
