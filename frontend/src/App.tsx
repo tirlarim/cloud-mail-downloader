@@ -234,13 +234,9 @@ export default function App() {
             </div>
             <span className="text-sm font-semibold">Cloud Mail Downloader</span>
           </div>
-          <Badge variant={connectionError ? "destructive" : "secondary"}>
-            {loading
-              ? "Connecting…"
-              : connectionError
-                ? "Disconnected"
-                : "Connected"}
-          </Badge>
+          {connectionError && (
+            <Badge variant="destructive">Disconnected</Badge>
+          )}
           <div className="ml-auto flex items-center">
             <ThemeToggle />
           </div>
