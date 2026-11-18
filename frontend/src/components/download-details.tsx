@@ -262,6 +262,12 @@ export function DownloadDetails({
               <DetailField label="Save path">
                 <CopyPath path={download.savePath} label="Copy file path" />
               </DetailField>
+              <DetailField label="Save directory">
+                <CopyPath
+                  path={download.saveDirectory}
+                  label="Copy directory path"
+                />
+              </DetailField>
               <DetailField label="Mail.ru link">
                 <Button
                   variant="link"
@@ -275,12 +281,6 @@ export function DownloadDetails({
                     {sourceUrl}
                   </code>
                 </Button>
-              </DetailField>
-              <DetailField label="Save directory">
-                <CopyPath
-                  path={download.saveDirectory}
-                  label="Copy directory path"
-                />
               </DetailField>
             </dl>
           </section>
