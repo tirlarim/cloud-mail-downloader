@@ -73,8 +73,8 @@ const columns = [
   {
     id: "action",
     label: "Action",
-    minWidth: 160,
-    className: "w-40 pe-4",
+    minWidth: 96,
+    className: "w-24 pe-4 md:w-28",
   },
 ] as const
 

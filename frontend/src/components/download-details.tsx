@@ -224,8 +224,7 @@ export function DownloadDetails({
                 <span aria-live="polite">
                   <Badge
                     variant={
-                      verification === "Mismatch" ||
-                      verification === "File missing"
+                      verification === "Mismatch"
                         ? "destructive"
                         : verification === "Pending"
                           ? "outline"

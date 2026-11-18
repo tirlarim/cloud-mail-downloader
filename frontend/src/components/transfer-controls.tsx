@@ -5,6 +5,7 @@ import {
   PauseIcon,
   PlayIcon,
   RotateCwIcon,
+  Trash2Icon,
 } from "lucide-react"
 import { cn } from "cn"
 
@@ -30,7 +31,7 @@ const actions = {
   pause: { label: "Pause", Icon: PauseIcon },
   resume: { label: "Resume", Icon: PlayIcon },
   retry: { label: "Retry", Icon: RotateCwIcon },
-  redownload: { label: "Download again", Icon: RotateCwIcon },
+  remove: { label: "Remove from history", Icon: Trash2Icon },
 }
 
 export function FileIcon({ name, kind }: Pick<Download, "name" | "kind">) {
@@ -105,15 +106,19 @@ export function TransferAction({
   return (
     <Button
       variant="outline"
-      size="sm"
+      size={action === "remove" ? "icon-sm" : "sm"}
       aria-label={`${label} — ${download.name}`}
+      title={label}
       onClick={(event) => {
         event.stopPropagation()
         onAction(action)
       }}
     >
-      <Icon data-icon="inline-start" aria-hidden="true" />
-      {label}
+      <Icon
+        data-icon={action === "remove" ? undefined : "inline-start"}
+        aria-hidden="true"
+      />
+      {action !== "remove" && label}
     </Button>
   )
 }

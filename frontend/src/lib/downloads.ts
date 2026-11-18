@@ -39,7 +39,7 @@ export type Download = {
 
 export type DownloadFilter =
   "all" | "active" | "completed" | "missing" | "errors"
-export type DownloadAction = "pause" | "resume" | "retry" | "redownload"
+export type DownloadAction = "pause" | "resume" | "retry" | "remove"
 
 const KiB = 1024
 const MiB = 1024 * KiB
@@ -80,7 +80,7 @@ export const downloadActions: Partial<Record<DownloadStatus, DownloadAction>> =
     downloading: "pause",
     paused: "resume",
     failed: "retry",
-    missing: "redownload",
+    missing: "remove",
   }
 
 export type RemoteFile = Pick<
@@ -189,7 +189,6 @@ export function downloadPieces(download: Download) {
 }
 
 export function verificationStatus(download: Download) {
-  if (download.status === "missing") return "File missing"
   if (download.status === "repairing") return "Repairing"
   if (download.failure === "checksum") return "Mismatch"
   if (download.verifiedAt !== null) return "Verified"
@@ -198,9 +197,6 @@ export function verificationStatus(download: Download) {
 }
 
 export function failureMessage(download: Download) {
-  if (download.status === "missing") {
-    return "The downloaded file is no longer at its save path. Download again to restore it."
-  }
   if (
     download.failure === "checksum" &&
     download.error?.includes("Automatic redownload is disabled")

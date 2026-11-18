@@ -52,7 +52,7 @@ backend. `npm run build` creates production assets; set `CLOUDMAIL_WEB_DIR` to t
 - Removing a queue entry through the API keeps all remaining files.
 - Completed file paths are checked at startup and every two seconds. A deleted,
   moved or nonregular destination changes the durable status to **Missing**.
-  An explicit **Download again** resets transfer progress and queues a fresh,
+  The `redownload` API action resets transfer progress and queues a fresh,
   verified download to the same destination, keeping its ID and comment.
   Existing destinations and unrelated staging directories block this action.
 

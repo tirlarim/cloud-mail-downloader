@@ -165,10 +165,20 @@ export default function App() {
   async function updateDownload(id: string, action: DownloadAction) {
     setActionError(null)
     try {
-      await api(`/downloads/${id}/actions`, {
-        method: "POST",
-        body: JSON.stringify({ action }),
-      })
+      if (action === "remove") {
+        await api(`/downloads/${id}`, { method: "DELETE" })
+        setSelectedId((current) => (current === id ? null : current))
+        setDrafts((current) => {
+          const next = { ...current }
+          delete next[id]
+          return next
+        })
+      } else {
+        await api(`/downloads/${id}/actions`, {
+          method: "POST",
+          body: JSON.stringify({ action }),
+        })
+      }
       await refresh()
     } catch (error) {
       setActionError(

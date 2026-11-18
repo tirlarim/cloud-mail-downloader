@@ -33,7 +33,7 @@ test("zero-byte files have finite progress and require verification", () => {
   )
 })
 
-test("missing files have their own group and an explicit fresh download action", () => {
+test("missing files can be removed from history and keep their verification result", () => {
   const file = {
     status: "missing",
     totalBytes: 21,
@@ -44,9 +44,11 @@ test("missing files have their own group and an explicit fresh download action",
   } as Download
   assert.equal(statusLabels[file.status], "File missing")
   assert.equal(downloadGroup(file), "missing")
-  assert.equal(downloadActions[file.status], "redownload")
-  assert.equal(verificationStatus(file), "File missing")
-  assert.match(failureMessage(file)!, /no longer at its save path/)
+  assert.equal(downloadActions[file.status], "remove")
+  assert.equal(verificationStatus(file), "Verified")
+  assert.equal(verificationStatus({ ...file, verifiedAt: null }), "Pending")
+  assert.equal(verificationStatus({ ...file, failure: "checksum" }), "Mismatch")
+  assert.equal(failureMessage(file), null)
   assert.equal(downloadGroup({ ...file, status: "completed" }), "completed")
   assert.equal(downloadGroup({ ...file, status: "failed" }), "errors")
 })
