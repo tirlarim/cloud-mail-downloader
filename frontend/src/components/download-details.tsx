@@ -194,10 +194,6 @@ export function DownloadDetails({
               </DetailField>
               <DetailField label="Downloaded">
                 {formatSize(download.downloadedBytes)}
-                <span className="text-muted-foreground">
-                  {" "}
-                  ({formatSize(download.sessionBytes)} this session)
-                </span>
               </DetailField>
               <DetailField label="Download speed">
                 {formatSpeed(speed)}
