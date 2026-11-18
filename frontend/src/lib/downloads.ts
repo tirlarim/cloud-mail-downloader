@@ -7,6 +7,7 @@ export type DownloadStatus =
   | "verifying"
   | "repairing"
   | "completed"
+  | "missing"
   | "failed"
 
 export type Download = {
@@ -36,8 +37,9 @@ export type Download = {
   comment: string
 }
 
-export type DownloadFilter = "all" | "active" | "completed" | "errors"
-export type DownloadAction = "pause" | "resume" | "retry"
+export type DownloadFilter =
+  "all" | "active" | "completed" | "missing" | "errors"
+export type DownloadAction = "pause" | "resume" | "retry" | "redownload"
 
 const KiB = 1024
 const MiB = 1024 * KiB
@@ -64,6 +66,7 @@ export const statusLabels: Record<DownloadStatus, string> = {
   verifying: "Verifying",
   repairing: "Repairing",
   completed: "Completed",
+  missing: "File missing",
   failed: "Failed",
 }
 
@@ -77,6 +80,7 @@ export const downloadActions: Partial<Record<DownloadStatus, DownloadAction>> =
     downloading: "pause",
     paused: "resume",
     failed: "retry",
+    missing: "redownload",
   }
 
 export type RemoteFile = Pick<
@@ -98,6 +102,7 @@ export function downloadGroup(
   download: Download
 ): Exclude<DownloadFilter, "all"> {
   if (download.status === "completed") return "completed"
+  if (download.status === "missing") return "missing"
   if (download.status === "failed") return "errors"
   return "active"
 }
@@ -184,6 +189,7 @@ export function downloadPieces(download: Download) {
 }
 
 export function verificationStatus(download: Download) {
+  if (download.status === "missing") return "File missing"
   if (download.status === "repairing") return "Repairing"
   if (download.failure === "checksum") return "Mismatch"
   if (download.verifiedAt !== null) return "Verified"
@@ -192,6 +198,9 @@ export function verificationStatus(download: Download) {
 }
 
 export function failureMessage(download: Download) {
+  if (download.status === "missing") {
+    return "The downloaded file is no longer at its save path. Download again to restore it."
+  }
   if (
     download.failure === "checksum" &&
     download.error?.includes("Automatic redownload is disabled")

@@ -46,6 +46,7 @@ const filters = [
   { id: "all", label: "All", empty: "No files in the queue" },
   { id: "active", label: "Active", empty: "No active downloads" },
   { id: "completed", label: "Completed", empty: "No completed downloads" },
+  { id: "missing", label: "Missing", empty: "No missing downloads" },
   { id: "errors", label: "Errors", empty: "No failed downloads" },
 ] as const
 
@@ -72,8 +73,8 @@ const columns = [
   {
     id: "action",
     label: "Action",
-    minWidth: 96,
-    className: "w-24 pe-4 md:w-28",
+    minWidth: 160,
+    className: "w-40 pe-4",
   },
 ] as const
 
@@ -211,7 +212,10 @@ type DownloadQueueProps = {
 function RowProgress({ download }: { download: Download }) {
   const running = download.status === "downloading"
   const showProgress =
-    running || download.status === "paused" || download.status === "verifying" || download.status === "repairing"
+    running ||
+    download.status === "paused" ||
+    download.status === "verifying" ||
+    download.status === "repairing"
   const error = failureMessage(download)
 
   return (
@@ -246,7 +250,13 @@ export function DownloadQueue({
   connected,
 }: DownloadQueueProps) {
   const [widths, setWidths] = useState<ColumnWidths>({})
-  const counts = { all: downloads.length, active: 0, completed: 0, errors: 0 }
+  const counts = {
+    all: downloads.length,
+    active: 0,
+    completed: 0,
+    missing: 0,
+    errors: 0,
+  }
   for (const download of downloads) {
     counts[downloadGroup(download)] += 1
   }

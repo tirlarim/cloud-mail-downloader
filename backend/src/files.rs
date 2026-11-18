@@ -158,6 +158,30 @@ pub fn validate_destination(directory: &str, remote: &RemoteFile) -> Result<(Pat
     fs::remove_file(&probe)?;
     Ok((directory, available))
 }
+pub fn prepare_redownload(job: &Download) -> Result<()> {
+    validate_name(&job.remote.name)?;
+    let directory =
+        fs::canonicalize(&job.save_directory).context("The destination folder is unavailable")?;
+    ensure!(
+        Path::new(&job.save_directory).join(&job.remote.name) == Path::new(&job.save_path),
+        "The download destination does not match the saved file"
+    );
+    ensure!(
+        !regular(Path::new(&job.save_path))?,
+        "The destination file already exists"
+    );
+    ensure!(
+        fs2::available_space(&directory)? >= job.remote.total_bytes,
+        "Not enough space on this volume"
+    );
+    match fs::symlink_metadata(workspace(job)) {
+        // A crash after publication can leave the job's owned staging behind.
+        // The durable restart marker clears it before a new transfer starts.
+        Ok(_) => check_workspace(job),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => create_workspace(job),
+        Err(error) => Err(error.into()),
+    }
+}
 pub fn cleanup_staging(job: &Download) -> Result<()> {
     check_workspace(job)?;
     ensure!(

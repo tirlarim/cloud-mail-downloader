@@ -128,7 +128,7 @@ export function DownloadDetails({
           >
             Download details
           </h2>
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="col-span-full flex min-w-0 items-center gap-3 sm:col-span-1">
             <FileIcon name={download.name} kind={download.kind} />
             <div className="min-w-0">
               <CardTitle className="wrap-anywhere">
@@ -140,7 +140,7 @@ export function DownloadDetails({
               </CardDescription>
             </div>
           </div>
-          <CardAction className="row-span-1 row-start-2 flex items-center gap-2 self-center">
+          <CardAction className="col-span-full col-start-1 row-span-1 row-start-3 flex items-center gap-2 self-center sm:col-span-1 sm:col-start-2 sm:row-start-2">
             <TransferAction download={download} onAction={onAction} />
             <Button
               variant="ghost"
@@ -155,21 +155,23 @@ export function DownloadDetails({
         </CardHeader>
 
         <CardContent className="flex flex-col gap-4">
-          <div className="grid gap-2">
-            <div className="flex justify-between gap-3 text-xs text-muted-foreground">
-              <span>
-                {download.status === "repairing"
-                  ? "Recovery progress"
-                  : download.status === "verifying"
-                    ? "Verification progress"
-                    : "Progress"}
-              </span>
-              <span className="text-foreground tabular-nums">
-                {downloadProgress(download)}%
-              </span>
+          {download.status !== "missing" && (
+            <div className="grid gap-2">
+              <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                <span>
+                  {download.status === "repairing"
+                    ? "Recovery progress"
+                    : download.status === "verifying"
+                      ? "Verification progress"
+                      : "Progress"}
+                </span>
+                <span className="text-foreground tabular-nums">
+                  {downloadProgress(download)}%
+                </span>
+              </div>
+              <TransferProgress download={download} />
             </div>
-            <TransferProgress download={download} />
-          </div>
+          )}
 
           <Separator />
 
@@ -222,7 +224,8 @@ export function DownloadDetails({
                 <span aria-live="polite">
                   <Badge
                     variant={
-                      verification === "Mismatch"
+                      verification === "Mismatch" ||
+                      verification === "File missing"
                         ? "destructive"
                         : verification === "Pending"
                           ? "outline"
@@ -230,7 +233,8 @@ export function DownloadDetails({
                     }
                   >
                     {verification}
-                    {(download.status === "verifying" || download.status === "repairing") &&
+                    {(download.status === "verifying" ||
+                      download.status === "repairing") &&
                       ` ${downloadProgress(download)}%`}
                   </Badge>
                 </span>

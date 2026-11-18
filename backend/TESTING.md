@@ -20,6 +20,8 @@ The Rust integration tests need `aria2c` on PATH and Python 3. They create tempo
 - Bounded HTTP ranges, multiple connections, pause/resume and service restart.
 - Connection loss, conflicting destination files and verified publication.
 - SQLite queue recovery and Host, Origin and JSON request guards.
+- Missing completed files at startup and during runtime, including empty files,
+  moved files, explicit fresh downloads and destination/staging conflicts.
 - Speed history, unavailable measurements and frontend progress formatting.
 - Unaligned duplicated regions, constant runs, repair budgets and cancellation.
 - Recovery rejection for unstable responses, source changes, symlinks, shared files and invalid ownership.

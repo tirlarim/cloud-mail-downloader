@@ -50,6 +50,11 @@ backend. `npm run build` creates production assets; set `CLOUDMAIL_WEB_DIR` to t
   retry. Retry state survives service restarts; interrupted work remains paused.
   After three failed transfers, **Retry** starts another cycle.
 - Removing a queue entry through the API keeps all remaining files.
+- Completed file paths are checked at startup and every two seconds. A deleted,
+  moved or nonregular destination changes the durable status to **Missing**.
+  An explicit **Download again** resets transfer progress and queues a fresh,
+  verified download to the same destination, keeping its ID and comment.
+  Existing destinations and unrelated staging directories block this action.
 
 Mail.ru's checksum is **not plain SHA-1**. For up to 20 bytes, it is the data padded
 with zeros to 20 bytes. For larger files, it is
@@ -88,7 +93,7 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | POST | `/api/links/inspect` | `{link}` → publicId, name, kind, totalBytes, checksum |
 | GET | `/api/downloads` | `{downloads: [...]}` |
 | POST | `/api/downloads` | `{link, directory, connections?: 8}` |
-| POST | `/api/downloads/:id/actions` | `{action: "pause" \| "resume" \| "retry"}` |
+| POST | `/api/downloads/:id/actions` | `{action: "pause" \| "resume" \| "retry" \| "redownload"}` |
 | PUT | `/api/downloads/:id/comment` | `{comment}` |
 | DELETE | `/api/downloads/:id` | Remove queue entry; files remain |
 | GET | `/api/destinations/volumes` | Available home/mounted roots |

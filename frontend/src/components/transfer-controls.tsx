@@ -30,6 +30,7 @@ const actions = {
   pause: { label: "Pause", Icon: PauseIcon },
   resume: { label: "Resume", Icon: PlayIcon },
   retry: { label: "Retry", Icon: RotateCwIcon },
+  redownload: { label: "Download again", Icon: RotateCwIcon },
 }
 
 export function FileIcon({ name, kind }: Pick<Download, "name" | "kind">) {
@@ -47,9 +48,11 @@ export function DownloadStatusBadge({
   status: Download["status"]
 }) {
   const variant =
-    status === "failed"
+    status === "failed" || status === "missing"
       ? "destructive"
-      : status === "downloading" || status === "verifying" || status === "repairing"
+      : status === "downloading" ||
+          status === "verifying" ||
+          status === "repairing"
         ? "default"
         : "secondary"
 
@@ -57,7 +60,8 @@ export function DownloadStatusBadge({
 }
 
 export function TransferProgress({ download }: { download: Download }) {
-  const verifying = download.status === "verifying" || download.status === "repairing"
+  const verifying =
+    download.status === "verifying" || download.status === "repairing"
   const fraction = verifying
     ? Math.max(0, Math.min(1, download.verificationProgress))
     : download.totalBytes === 0

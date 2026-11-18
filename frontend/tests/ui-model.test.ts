@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  downloadActions,
+  downloadGroup,
   downloadProgress,
   failureMessage,
+  statusLabels,
   verificationStatus,
   type Download,
 } from "../src/lib/downloads.ts"
@@ -28,6 +31,24 @@ test("zero-byte files have finite progress and require verification", () => {
     }),
     "Connection interrupted"
   )
+})
+
+test("missing files have their own group and an explicit fresh download action", () => {
+  const file = {
+    status: "missing",
+    totalBytes: 21,
+    downloadedBytes: 21,
+    verifiedAt: 123,
+    failure: null,
+    error: null,
+  } as Download
+  assert.equal(statusLabels[file.status], "File missing")
+  assert.equal(downloadGroup(file), "missing")
+  assert.equal(downloadActions[file.status], "redownload")
+  assert.equal(verificationStatus(file), "File missing")
+  assert.match(failureMessage(file)!, /no longer at its save path/)
+  assert.equal(downloadGroup({ ...file, status: "completed" }), "completed")
+  assert.equal(downloadGroup({ ...file, status: "failed" }), "errors")
 })
 
 test("server histories recover missed samples and preserve missing intervals", () => {

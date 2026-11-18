@@ -36,6 +36,35 @@ fn default_connections() -> u32 {
     8
 }
 const MAX_CHECKSUM_RETRIES: u32 = 2;
+async fn refresh_completed_file(job: &mut Download) {
+    if job.status != Status::Completed {
+        return;
+    }
+    let missing = match tokio::fs::symlink_metadata(&job.save_path).await {
+        Ok(info) => !info.is_file(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        // A temporary access error does not establish that a file is missing.
+        Err(_) => false,
+    };
+    if missing {
+        job.status = Status::Missing;
+    }
+}
+fn reset_progress(job: &mut Download) {
+    job.downloaded_bytes = 0;
+    job.session_bytes = 0;
+    job.bytes_per_second = 0;
+    job.parallel_connections = 0;
+    job.active_seconds = 0.;
+    job.completed_pieces = 0;
+    job.downloaded_at = None;
+    job.verified_at = None;
+    job.verification_progress = 0.;
+    job.attempts = 0;
+    job.failure = None;
+    job.error = None;
+    job.retry_at = None;
+}
 pub enum Command {
     Add(Add),
     Action(String, String),
@@ -77,6 +106,7 @@ impl Service {
             job.bytes_per_second = 0;
             job.parallel_connections = 0;
             job.session_bytes = 0;
+            refresh_completed_file(job).await;
             store.save(job).await?;
         }
         let jobs = Arc::new(RwLock::new(jobs));
@@ -143,6 +173,9 @@ impl Coordinator {
                     let _=request.reply.send(result);
                 }
                 _=timer.tick() => {
+                    if now()-last_save >= 2000 {
+                        for job in &mut self.jobs { refresh_completed_file(job).await; }
+                    }
                     self.tick().await?;
                     self.stats.write().await.record(now(),&self.jobs);
                     *self.view.write().await=self.jobs.clone();
@@ -277,6 +310,21 @@ impl Coordinator {
                         self.jobs[i].attempts = 0;
                         self.jobs[i].retry_at = None;
                     }
+                    "redownload" => {
+                        ensure!(
+                            self.jobs[i].status == Status::Missing,
+                            "Only missing downloads can be downloaded again"
+                        );
+                        files::prepare_redownload(&self.jobs[i])?;
+                        let mut job = self.jobs[i].clone();
+                        reset_progress(&mut job);
+                        job.status = Status::Queued;
+                        job.checksum_retries = 0;
+                        job.restart_required = true;
+                        self.store.save(&job).await?;
+                        self.jobs[i] = job;
+                        return Ok(());
+                    }
                     _ => bail!("Unknown download action"),
                 }
                 self.store.save(&self.jobs[i]).await?;
@@ -349,17 +397,7 @@ impl Coordinator {
             return Ok(());
         }
         files::reset_corrupt_transfer(job)?;
-        job.downloaded_bytes = 0;
-        job.session_bytes = 0;
-        job.active_seconds = 0.;
-        job.completed_pieces = 0;
-        job.downloaded_at = None;
-        job.verified_at = None;
-        job.verification_progress = 0.;
-        job.attempts = 0;
-        job.failure = None;
-        job.error = None;
-        job.retry_at = None;
+        reset_progress(job);
         job.restart_required = false;
         self.store.save(job).await
     }
@@ -675,6 +713,197 @@ mod tests {
     use super::*;
     use axum::{Router, body::Body, http::Response, routing::get};
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn completed_files_are_checked_at_startup_and_while_running() -> Result<()> {
+        // Empty completed files must also be tracked without treating their size as absence.
+        let fixture = recovery::tests::Fixture::start(Vec::new(), &[]).await?;
+        let mut job = fixture.job.clone();
+        job.status = Status::Completed;
+        job.verified_at = Some(now());
+        job.failure = None;
+        files::finalize(&job)?;
+        files::cleanup_staging(&job)?;
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        store.save(&job).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let (service, worker) =
+            Service::start(store.clone(), engine, fixture.provider.clone(), 0).await?;
+        assert_eq!(service.jobs.read().await[0].status, Status::Completed);
+        let moved = fixture.root.path().join("moved.bin");
+        std::fs::rename(&job.save_path, &moved)?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while store.load().await?[0].status != Status::Missing {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(service.jobs.read().await[0].status, Status::Missing);
+        assert_eq!(service.jobs.read().await[0].verified_at, job.verified_at);
+        assert!(moved.is_file());
+        service.command(Command::Shutdown).await?;
+        worker.await??;
+
+        // An older queue may still say Completed when the file was deleted offline.
+        store.save(&job).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let (service, worker) =
+            Service::start(store.clone(), engine, fixture.provider.clone(), 0).await?;
+        assert_eq!(service.jobs.read().await[0].status, Status::Missing);
+        assert_eq!(store.load().await?[0].status, Status::Missing);
+        assert_eq!(
+            serde_json::to_value(&service.jobs.read().await[0])?["status"],
+            "missing"
+        );
+        service.command(Command::Shutdown).await?;
+        worker.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn missing_downloads_restart_safely_and_publish_a_verified_fresh_copy() -> Result<()> {
+        let original = recovery::tests::random_data(64 * 1024 + 123);
+        let fixture = recovery::tests::Fixture::start(original.clone(), &original).await?;
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut coordinator = Coordinator {
+            jobs: vec![fixture.job.clone()],
+            view: Arc::new(RwLock::new(Vec::new())),
+            stats: Arc::new(RwLock::new(Stats::new(now()))),
+            store: store.clone(),
+            engine,
+            provider: fixture.provider.clone(),
+            running: HashMap::new(),
+            max_active: 0,
+        };
+        coordinator.verified(0).await?;
+        let redownload = || Command::Action(fixture.job.id.clone(), "redownload".into());
+        assert!(coordinator.handle(redownload()).await.is_err());
+        std::fs::remove_file(&fixture.job.save_path)?;
+        refresh_completed_file(&mut coordinator.jobs[0]).await;
+        assert_eq!(coordinator.jobs[0].status, Status::Missing);
+        assert!(!coordinator.jobs[0].status.busy());
+        assert!(
+            coordinator
+                .handle(Command::Action(fixture.job.id.clone(), "resume".into()))
+                .await
+                .is_err()
+        );
+
+        // A file that reappeared after detection must never be overwritten.
+        std::fs::write(&fixture.job.save_path, b"keep this file")?;
+        assert!(coordinator.handle(redownload()).await.is_err());
+        assert_eq!(std::fs::read(&fixture.job.save_path)?, b"keep this file");
+        std::fs::remove_file(&fixture.job.save_path)?;
+        let moved = fixture.root.path().join("moved.bin");
+        std::fs::write(&moved, b"keep the target")?;
+        std::os::unix::fs::symlink(&moved, &fixture.job.save_path)?;
+        assert!(coordinator.handle(redownload()).await.is_err());
+        assert_eq!(std::fs::read(&moved)?, b"keep the target");
+        std::fs::remove_file(&fixture.job.save_path)?;
+
+        coordinator.handle(redownload()).await?;
+        let queued = store.load().await?.remove(0);
+        assert_eq!(queued.status, Status::Queued);
+        assert_eq!(queued.id, fixture.job.id);
+        assert_eq!(queued.comment, fixture.job.comment);
+        assert_eq!(queued.added_at, fixture.job.added_at);
+        assert_eq!(queued.downloaded_bytes, 0);
+        assert_eq!(queued.completed_pieces, 0);
+        assert_eq!(queued.session_bytes, 0);
+        assert_eq!(queued.active_seconds, 0.);
+        assert_eq!(queued.downloaded_at, None);
+        assert_eq!(queued.verified_at, None);
+        assert_eq!(queued.verification_progress, 0.);
+        assert!(queued.restart_required);
+        assert!(queued.failure.is_none());
+
+        // Prepared sources keep the real aria2 transfer entirely on loopback.
+        let sources = fixture.sources.clone();
+        coordinator.running.insert(
+            queued.id.clone(),
+            Running::Resolving(tokio::spawn(async move { Ok(sources) })),
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while coordinator.jobs[0].status != Status::Completed {
+                coordinator.tick().await?;
+                ensure!(
+                    coordinator.jobs[0].status != Status::Failed,
+                    "{:?}",
+                    coordinator.jobs[0].error
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(std::fs::read(&fixture.job.save_path)?, original);
+        assert!(coordinator.jobs[0].verified_at.is_some());
+        assert!(!files::workspace(&fixture.job).exists());
+
+        // Leftover owned staging can be reset; another job's data is preserved.
+        std::fs::remove_file(&fixture.job.save_path)?;
+        refresh_completed_file(&mut coordinator.jobs[0]).await;
+        let mut other = fixture.job.clone();
+        other.id = "another-job".into();
+        files::create_workspace(&other)?;
+        std::fs::write(files::part(&other), b"keep unrelated staging")?;
+        assert!(coordinator.handle(redownload()).await.is_err());
+        assert_eq!(coordinator.jobs[0].status, Status::Missing);
+        assert_eq!(
+            std::fs::read(files::part(&other))?,
+            b"keep unrelated staging"
+        );
+        std::fs::remove_dir_all(files::workspace(&other))?;
+        files::create_workspace(&fixture.job)?;
+        std::fs::write(files::part(&fixture.job), b"stale owned data")?;
+        coordinator.handle(redownload()).await?;
+        assert!(store.load().await?[0].restart_required);
+        coordinator.prepare_restart(0).await?;
+        assert!(!files::part(&fixture.job).exists());
+        assert!(!store.load().await?[0].restart_required);
+        coordinator.engine.shutdown().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn file_checks_ignore_unfinished_downloads_and_reject_nonregular_destinations()
+    -> Result<()> {
+        let fixture = recovery::tests::Fixture::start(Vec::new(), &[]).await?;
+        let mut job = fixture.job.clone();
+        for status in [
+            Status::Paused,
+            Status::Queued,
+            Status::Failed,
+            Status::Downloading,
+        ] {
+            job.status = status;
+            refresh_completed_file(&mut job).await;
+            assert_eq!(job.status, status);
+        }
+        std::fs::create_dir(&job.save_path)?;
+        job.status = Status::Completed;
+        refresh_completed_file(&mut job).await;
+        assert_eq!(job.status, Status::Missing);
+        assert!(files::prepare_redownload(&job).is_err());
+        std::fs::remove_dir(&job.save_path)?;
+        std::os::unix::fs::symlink(fixture.root.path().join("absent.bin"), &job.save_path)?;
+        job.status = Status::Completed;
+        refresh_completed_file(&mut job).await;
+        assert_eq!(job.status, Status::Missing);
+        assert!(files::prepare_redownload(&job).is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn repaired_download_is_published_and_interrupted_recovery_is_paused() -> Result<()> {
