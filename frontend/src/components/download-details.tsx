@@ -124,11 +124,22 @@ export function DownloadDetails({
         <CardHeader className="items-start gap-2">
           <h2
             id="download-details-title"
-            className="col-span-full scroll-mt-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            className="col-start-1 row-start-1 scroll-mt-4 self-center text-xs font-semibold tracking-wide text-muted-foreground uppercase"
           >
             Download details
           </h2>
-          <div className="col-span-full flex min-w-0 items-center gap-3 sm:col-span-1">
+          <CardAction className="row-span-1 row-start-1 self-center">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close download details"
+              title="Close download details"
+              onClick={onClearSelection}
+            >
+              <XIcon aria-hidden="true" />
+            </Button>
+          </CardAction>
+          <div className="col-span-full row-start-2 flex min-w-0 items-center gap-3 sm:col-span-1">
             <FileIcon name={download.name} kind={download.kind} />
             <div className="min-w-0">
               <CardTitle className="wrap-anywhere">
@@ -140,20 +151,11 @@ export function DownloadDetails({
               </CardDescription>
             </div>
           </div>
-          <CardAction className="col-span-full col-start-1 row-span-1 row-start-3 flex items-center gap-2 self-center sm:col-span-1 sm:col-start-2 sm:row-start-2">
-            {download.status !== "missing" && (
+          {download.status !== "missing" && (
+            <div className="col-span-full col-start-1 row-start-3 flex items-center justify-end self-center sm:col-span-1 sm:col-start-2 sm:row-start-2">
               <TransferAction download={download} onAction={onAction} />
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Close download details"
-              title="Close download details"
-              onClick={onClearSelection}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
-          </CardAction>
+            </div>
+          )}
         </CardHeader>
 
         <CardContent className="flex flex-col gap-4">
