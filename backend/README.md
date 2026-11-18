@@ -75,6 +75,7 @@ recovery limits and format-independent repair procedure.
 | `CLOUDMAIL_WEB_DIR` | `web-dist` | Built frontend assets |
 | `CLOUDMAIL_ARIA2` | `aria2c` on PATH | aria2 executable |
 | `CLOUDMAIL_CONCURRENT_DOWNLOADS` | `3` | Active file limit, 1–16 |
+| `CLOUDMAIL_FINDER` | `1` on macOS | Set to `0` to disable opening Finder |
 | `RUST_LOG` | service info | tracing filter |
 
 The local API restricts Host/Origin, requires JSON for writes, and limits request
@@ -91,9 +92,10 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | --- | --- | --- |
 | GET | `/api/health` | status and build revision |
 | POST | `/api/links/inspect` | `{link}` → publicId, name, kind, totalBytes, checksum |
-| GET | `/api/downloads` | `{downloads: [...]}` |
+| GET | `/api/downloads` | `{downloads: [...], finderAvailable: boolean}` |
 | POST | `/api/downloads` | `{link, directory, connections?: 8}` |
 | POST | `/api/downloads/:id/actions` | `{action: "pause" \| "resume" \| "retry" \| "redownload"}` |
+| POST | `/api/downloads/:id/reveal` | `{target: "file" \| "directory"}` → open Finder using the stored download path |
 | PUT | `/api/downloads/:id/comment` | `{comment}` |
 | DELETE | `/api/downloads/:id` | Remove queue entry; files remain |
 | GET | `/api/destinations/volumes` | Available home/mounted roots |
@@ -101,6 +103,16 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | POST | `/api/destinations/check` | `{folderId, file}` → destination or error |
 | GET | `/api/speed?period=1m&maxPoints=1000&since=...` | Speed snapshot |
 | POST | `/api/speed/files` | `{ids: [...], since?: timestamp}` → `{files: {id: snapshot}}` |
+
+Finder actions use macOS `/usr/bin/open` directly from Rust. File paths are
+revealed with `-R`; directories are opened explicitly with Finder. A missing or
+nonregular file falls back to its save directory. The endpoint accepts a download
+ID and target, never an arbitrary path or shell command.
+
+Finder is enabled only for macOS, loopback peers, loopback Host/Origin names and
+requests without forwarding headers. The frontend also requires a loopback page
+address. Set `CLOUDMAIL_FINDER=0` for remote or SSH-tunneled deployments: a loopback
+tunnel cannot be distinguished reliably from a local browser connection.
 
 Speed history measures byte-counter changes every 500 ms, independently of the
 browser. Available total periods are `1m`, `5m`, `30m`, `3h`, `6h`, `12h`, and

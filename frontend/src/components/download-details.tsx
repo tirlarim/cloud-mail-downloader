@@ -21,6 +21,8 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/lib/api"
+import type { PathTarget } from "@/lib/paths"
 import {
   downloadEta,
   downloadPieces,
@@ -52,17 +54,52 @@ function DetailField({
   )
 }
 
-function CopyPath({ path, label }: { path: string; label: string }) {
-  const [feedback, setFeedback] = useState<"Copied" | "Could not copy" | null>(
-    null
-  )
+function DownloadPath({
+  path,
+  downloadId,
+  target,
+  canReveal,
+}: {
+  path: string
+  downloadId: string
+  target: PathTarget
+  canReveal: boolean
+}) {
+  const [feedback, setFeedback] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const label = canReveal
+    ? target === "file"
+      ? "Show in Finder"
+      : "Open folder in Finder"
+    : target === "file"
+      ? "Copy file path"
+      : "Copy directory path"
 
-  async function copyPath() {
+  async function activate() {
+    setFeedback(null)
+    setError(null)
+    setPending(true)
     try {
-      await navigator.clipboard.writeText(path.replaceAll(" ", "\\ "))
-      setFeedback("Copied")
-    } catch {
-      setFeedback("Could not copy")
+      if (canReveal) {
+        await api(`/downloads/${encodeURIComponent(downloadId)}/reveal`, {
+          method: "POST",
+          body: JSON.stringify({ target }),
+        })
+      } else {
+        await navigator.clipboard.writeText(path.replaceAll(" ", "\\ "))
+        setFeedback("Copied")
+      }
+    } catch (error) {
+      setError(
+        canReveal && error instanceof Error
+          ? error.message
+          : canReveal
+            ? "Could not open Finder"
+            : "Could not copy"
+      )
+    } finally {
+      setPending(false)
     }
   }
 
@@ -74,7 +111,8 @@ function CopyPath({ path, label }: { path: string; label: string }) {
         className="h-auto max-w-full justify-start p-0 text-left whitespace-normal"
         aria-label={`${label}: ${path}`}
         title={label}
-        onClick={() => void copyPath()}
+        disabled={pending}
+        onClick={() => void activate()}
       >
         <code className="min-w-0 font-mono text-xs font-normal wrap-anywhere underline">
           {path}
@@ -83,6 +121,11 @@ function CopyPath({ path, label }: { path: string; label: string }) {
       <span role="status" className="text-xs text-muted-foreground">
         {feedback}
       </span>
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
     </div>
   )
 }
@@ -90,6 +133,7 @@ function CopyPath({ path, label }: { path: string; label: string }) {
 type DownloadDetailsProps = {
   download: Download
   comment: string
+  canRevealPaths: boolean
   onAction: (action: DownloadAction) => void
   onCommentFocus: () => void
   onCommentChange: (value: string) => void
@@ -100,6 +144,7 @@ type DownloadDetailsProps = {
 export function DownloadDetails({
   download,
   comment,
+  canRevealPaths,
   onAction,
   onCommentFocus,
   onCommentChange,
@@ -258,12 +303,19 @@ export function DownloadDetails({
                 </code>
               </DetailField>
               <DetailField label="Save path">
-                <CopyPath path={download.savePath} label="Copy file path" />
+                <DownloadPath
+                  path={download.savePath}
+                  downloadId={download.id}
+                  target="file"
+                  canReveal={canRevealPaths}
+                />
               </DetailField>
               <DetailField label="Save directory">
-                <CopyPath
+                <DownloadPath
                   path={download.saveDirectory}
-                  label="Copy directory path"
+                  downloadId={download.id}
+                  target="directory"
+                  canReveal={canRevealPaths}
                 />
               </DetailField>
               <DetailField label="Mail.ru link">

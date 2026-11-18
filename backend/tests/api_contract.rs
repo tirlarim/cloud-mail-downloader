@@ -38,6 +38,7 @@ async fn api_guards_and_queue_recovery() -> Result<()> {
             service: service.clone(),
             provider,
             hosts: Arc::new(vec!["localhost:3040".into()]),
+            finder_enabled: true,
         },
         root.join("web"),
     );
@@ -141,6 +142,78 @@ async fn api_guards_and_queue_recovery() -> Result<()> {
         assert!(snapshot["end"].is_u64());
         assert!(snapshot["cursor"].is_u64());
         assert!(snapshot["points"].as_array().unwrap().len() <= 67);
+    }
+    for (local, forwarded, expected) in [
+        (false, false, false),
+        (true, false, true),
+        (true, true, false),
+    ] {
+        let mut request = Request::builder()
+            .uri("/api/downloads")
+            .header("host", "localhost:3040");
+        if local {
+            request = request.extension(axum::extract::ConnectInfo(
+                "127.0.0.1:12345".parse::<std::net::SocketAddr>()?,
+            ));
+        }
+        if forwarded {
+            request = request.header("x-forwarded-for", "192.0.2.1");
+        }
+        let response = app.clone().oneshot(request.body(Body::empty())?).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1_000_000).await?;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body)?["finderAvailable"],
+            expected
+        );
+    }
+    // Reject remote access, unknown IDs and arbitrary paths without launching Finder.
+    for (id, local, body, expected, message) in [
+        (
+            "recovered",
+            false,
+            r#"{"target":"file"}"#,
+            StatusCode::BAD_REQUEST,
+            Some("direct local connection"),
+        ),
+        (
+            "unknown",
+            true,
+            r#"{"target":"file"}"#,
+            StatusCode::BAD_REQUEST,
+            Some("Download not found"),
+        ),
+        (
+            "recovered",
+            true,
+            r#"{"target":"file","path":"/different/file"}"#,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+        ),
+        (
+            "recovered",
+            true,
+            r#"{"target":"invalid"}"#,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+        ),
+    ] {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/downloads/{id}/reveal"))
+            .header("host", "localhost:3040")
+            .header("content-type", "application/json");
+        if local {
+            request = request.extension(axum::extract::ConnectInfo(
+                "127.0.0.1:12345".parse::<std::net::SocketAddr>()?,
+            ));
+        }
+        let response = app.clone().oneshot(request.body(Body::from(body))?).await?;
+        assert_eq!(response.status(), expected);
+        if let Some(message) = message {
+            let body = axum::body::to_bytes(response.into_body(), 1_000_000).await?;
+            assert!(String::from_utf8_lossy(&body).contains(message));
+        }
     }
     service
         .command(Command::Comment(

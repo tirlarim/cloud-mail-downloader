@@ -77,6 +77,8 @@ async fn main() -> Result<()> {
             service: service.clone(),
             provider,
             hosts,
+            finder_enabled: cfg!(target_os = "macos")
+                && std::env::var("CLOUDMAIL_FINDER").as_deref() != Ok("0"),
         },
         web,
     );
@@ -85,9 +87,12 @@ async fn main() -> Result<()> {
     let stop = tokio_util::sync::CancellationToken::new();
     let stop_server = stop.clone();
     let mut server = tokio::spawn(async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(stop_server.cancelled_owned())
-            .await
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(stop_server.cancelled_owned())
+        .await
     });
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let parent_closed = async {

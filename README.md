@@ -36,6 +36,8 @@ If a completed file is deleted or moved, its status changes to **File missing**.
 
 Files are saved on the computer running the application. The folder picker includes that computer's home folder and mounted volumes. Folder links and private shares that require sign-in are not supported.
 
+On a local Mac, click **Save path** in the download details to show the file in Finder, or **Save directory** to open its folder. If the file is missing, its folder opens instead. When Finder is unavailable or the page is accessed remotely, clicking a path copies it.
+
 ## Stop and restart
 
 Keep the app running while downloading. Closing the browser tab or the app's window leaves downloads running. Click **Open Downloads** in the app to return to the queue.

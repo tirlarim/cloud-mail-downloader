@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { usePolling } from "@/hooks/use-polling"
 import { api } from "@/lib/api"
+import { canUseFinder } from "@/lib/paths"
 import type { DownloadDestination } from "@/lib/destinations"
 import {
   downloadGroup,
@@ -34,6 +35,7 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [finderAvailable, setFinderAvailable] = useState(false)
   const [speedHistory] = useState(() => new SpeedHistory())
   const [fileHistories] = useState(() => new Map<string, SpeedHistory>())
   const [speedPeriod, setSpeedPeriod] = useState<SpeedPeriod>("1m")
@@ -49,7 +51,10 @@ export default function App() {
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
-      const result = await api<{ downloads: Download[] }>("/downloads", {
+      const result = await api<{
+        downloads: Download[]
+        finderAvailable?: boolean
+      }>("/downloads", {
         signal,
       })
       if (signal?.aborted) return
@@ -61,6 +66,9 @@ export default function App() {
       for (const id of fileHistories.keys())
         if (!ids.has(id)) fileHistories.delete(id)
       setDownloads(result.downloads)
+      setFinderAvailable(
+        canUseFinder(result.finderAvailable === true, window.location.hostname)
+      )
       setLoading(false)
       setConnectionError(null)
     },
@@ -234,9 +242,7 @@ export default function App() {
             </div>
             <span className="text-sm font-semibold">Cloud Mail Downloader</span>
           </div>
-          {connectionError && (
-            <Badge variant="destructive">Disconnected</Badge>
-          )}
+          {connectionError && <Badge variant="destructive">Disconnected</Badge>}
           <div className="ml-auto flex items-center">
             <ThemeToggle />
           </div>
@@ -277,6 +283,7 @@ export default function App() {
               key={selected.id}
               download={selected}
               comment={comment}
+              canRevealPaths={finderAvailable && !connectionError}
               onAction={(action) => void updateDownload(selected.id, action)}
               onCommentFocus={() => setSelectedId(selected.id)}
               onCommentChange={(value) =>

@@ -20,6 +20,8 @@ The Rust integration tests need `aria2c` on PATH and Python 3. They create tempo
 - Bounded HTTP ranges, multiple connections, pause/resume and service restart.
 - Connection loss, conflicting destination files and verified publication.
 - SQLite queue recovery and Host, Origin and JSON request guards.
+- Finder local-connection guards, stored-path selection, missing-file fallback
+  and shell-free command arguments. Automated tests do not launch Finder.
 - Missing completed files at startup and during runtime, including empty files,
   moved files, explicit fresh downloads and destination/staging conflicts.
 - Speed history, unavailable measurements and frontend progress formatting.

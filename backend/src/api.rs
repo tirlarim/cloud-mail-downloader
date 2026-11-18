@@ -1,21 +1,21 @@
 use crate::{
-    files,
+    files, finder,
     model::RemoteFile,
     provider::Provider,
     service::{Add, Command, Service},
 };
 use anyhow::{Result, ensure};
 use axum::{
-    Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, Request, State},
-    http::{StatusCode, header},
+    Extension, Json, Router,
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State},
+    http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tower_http::{
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
@@ -26,6 +26,7 @@ pub struct AppState {
     pub service: Service,
     pub provider: Provider,
     pub hosts: Arc<Vec<String>>,
+    pub finder_enabled: bool,
 }
 struct Error(anyhow::Error);
 impl<E: Into<anyhow::Error>> From<E> for Error {
@@ -52,6 +53,7 @@ pub fn router(state: AppState, web: PathBuf) -> Router {
         .route("/api/downloads", get(list).post(add))
         .route("/api/downloads/{id}", axum::routing::delete(remove))
         .route("/api/downloads/{id}/actions", post(action))
+        .route("/api/downloads/{id}/reveal", post(reveal))
         .route("/api/downloads/{id}/comment", axum::routing::put(comment))
         .route("/api/links/inspect", post(inspect))
         .route("/api/destinations/volumes", get(volumes))
@@ -134,8 +136,86 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
     );
     response
 }
-async fn list(State(s): State<AppState>) -> Json<Value> {
-    Json(json!({"downloads":*s.service.jobs.read().await}))
+fn loopback_host(host: &str) -> bool {
+    host == "localhost"
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+fn finder_available(enabled: bool, headers: &HeaderMap, peer: Option<SocketAddr>) -> bool {
+    enabled
+        && peer.is_some_and(|peer| peer.ip().is_loopback())
+        && headers
+            .get(header::HOST)
+            .and_then(|host| host.to_str().ok())
+            .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
+            .is_some_and(|host| loopback_host(host.host()))
+        && [
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-real-ip",
+        ]
+        .iter()
+        .all(|header| !headers.contains_key(*header))
+        && headers.get(header::ORIGIN).is_none_or(|origin| {
+            origin
+                .to_str()
+                .ok()
+                .and_then(|origin| url::Url::parse(origin).ok())
+                .is_some_and(|origin| origin.host_str().is_some_and(loopback_host))
+        })
+}
+async fn list(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+) -> Json<Value> {
+    let available = finder_available(
+        s.finder_enabled,
+        &headers,
+        peer.map(|Extension(ConnectInfo(peer))| peer),
+    );
+    Json(json!({"downloads":*s.service.jobs.read().await, "finderAvailable":available}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reveal {
+    target: finder::Target,
+}
+async fn reveal(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Json(request): Json<Reveal>,
+) -> ApiResult<Value> {
+    ensure_api(
+        finder_available(
+            s.finder_enabled,
+            &headers,
+            peer.map(|Extension(ConnectInfo(peer))| peer),
+        ),
+        "Finder is only available for a direct local connection",
+    )?;
+    let job = s
+        .service
+        .jobs
+        .read()
+        .await
+        .iter()
+        .find(|job| job.id == id)
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("Download not found"))?;
+    finder::reveal(
+        job.save_path.into(),
+        job.save_directory.into(),
+        request.target,
+    )
+    .await?;
+    Ok(Json(json!({"ok":true})))
 }
 async fn add(State(s): State<AppState>, Json(add): Json<Add>) -> ApiResult<Value> {
     allowed(&add.directory)?;
@@ -286,4 +366,51 @@ async fn file_speed(State(s): State<AppState>, Json(q): Json<FileSpeed>) -> ApiR
 fn ensure_api(valid: bool, message: &str) -> Result<()> {
     ensure!(valid, "{message}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finder_requires_an_enabled_direct_loopback_connection() {
+        let peer = Some("127.0.0.1:12345".parse().unwrap());
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "localhost:3040".parse().unwrap());
+        assert!(finder_available(true, &headers, peer));
+        assert!(!finder_available(false, &headers, peer));
+        assert!(!finder_available(true, &headers, None));
+        assert!(!finder_available(
+            true,
+            &headers,
+            Some("192.0.2.1:12345".parse().unwrap())
+        ));
+        for name in [
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-real-ip",
+        ] {
+            headers.insert(name, "127.0.0.1".parse().unwrap());
+            assert!(!finder_available(true, &headers, peer));
+            headers.remove(name);
+        }
+        for host in [
+            "downloads.example",
+            "cloud-mail.local",
+            "localhost.example",
+            "192.0.2.1",
+        ] {
+            headers.insert(header::HOST, host.parse().unwrap());
+            assert!(!finder_available(true, &headers, peer));
+        }
+        for host in ["127.0.0.1:3040", "localhost:3040", "[::1]:3040"] {
+            headers.insert(header::HOST, host.parse().unwrap());
+            assert!(finder_available(true, &headers, peer));
+        }
+        headers.insert(header::ORIGIN, "http://localhost:5173".parse().unwrap());
+        assert!(finder_available(true, &headers, peer));
+        headers.insert(header::ORIGIN, "https://remote.example".parse().unwrap());
+        assert!(!finder_available(true, &headers, peer));
+    }
 }
