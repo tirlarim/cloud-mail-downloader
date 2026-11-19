@@ -82,7 +82,7 @@ export const downloadActions: Partial<
   downloading: ["pause"],
   paused: ["resume"],
   failed: ["retry"],
-  missing: ["redownload", "remove"],
+  missing: ["remove", "redownload"],
 }
 
 export type RemoteFile = Pick<

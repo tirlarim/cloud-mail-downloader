@@ -44,7 +44,7 @@ test("missing files can be downloaded again or removed and keep their verificati
   } as Download
   assert.equal(statusLabels[file.status], "File missing")
   assert.equal(downloadGroup(file), "missing")
-  assert.deepEqual(downloadActions[file.status], ["redownload", "remove"])
+  assert.deepEqual(downloadActions[file.status], ["remove", "redownload"])
   assert.deepEqual(downloadActions.downloading, ["pause"])
   assert.equal(downloadActions.completed, undefined)
   assert.equal(verificationStatus(file), "Verified")
