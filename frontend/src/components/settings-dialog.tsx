@@ -255,7 +255,11 @@ export function SettingsDialog({
   }, [choosingFolder])
 
   async function save() {
-    if (!settings || !dirty || saving) return
+    if (!settings || saving) return
+    if (!dirty) {
+      setOpen(false)
+      return
+    }
     setSaving(true)
     setSaveError(null)
     try {
@@ -528,7 +532,7 @@ export function SettingsDialog({
                     </DialogClose>
                     <Button
                       type="button"
-                      disabled={saving || !dirty}
+                      disabled={saving}
                       onClick={() => void save()}
                     >
                       {saving ? "Saving…" : "Save settings"}
