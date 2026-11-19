@@ -1,6 +1,6 @@
 import {
-  DownloadIcon,
   FileArchiveIcon,
+  FileDownIcon,
   FileTextIcon,
   FileVideoIcon,
   PauseIcon,
@@ -32,7 +32,7 @@ const actions = {
   pause: { label: "Pause", Icon: PauseIcon },
   resume: { label: "Resume", Icon: PlayIcon },
   retry: { label: "Retry", Icon: RotateCwIcon },
-  redownload: { label: "Download again", Icon: DownloadIcon },
+  redownload: { label: "Download again", Icon: FileDownIcon },
   remove: { label: "Remove from history", Icon: Trash2Icon },
 }
 
