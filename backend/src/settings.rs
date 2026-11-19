@@ -18,6 +18,7 @@ pub struct Settings {
     pub connections_per_file: u32,
     pub theme: Option<Theme>,
     pub chart_period: String,
+    pub pause_chart_when_idle: bool,
 }
 
 impl Default for Settings {
@@ -28,6 +29,7 @@ impl Default for Settings {
             connections_per_file: 8,
             theme: None,
             chart_period: "1m".into(),
+            pause_chart_when_idle: true,
         }
     }
 }
@@ -42,6 +44,7 @@ pub struct SettingsUpdate {
     pub connections_per_file: Option<u32>,
     pub theme: Option<Theme>,
     pub chart_period: Option<String>,
+    pub pause_chart_when_idle: Option<bool>,
 }
 
 fn deserialize_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
@@ -76,6 +79,9 @@ impl Settings {
         if let Some(period) = update.chart_period {
             ensure!(PERIODS.contains(&period.as_str()), "Unknown chart period");
             self.chart_period = period;
+        }
+        if let Some(pause) = update.pause_chart_when_idle {
+            self.pause_chart_when_idle = pause;
         }
         Ok(())
     }

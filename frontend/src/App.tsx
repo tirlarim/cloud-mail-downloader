@@ -53,6 +53,7 @@ export default function App() {
   const [chartPeriodError, setChartPeriodError] = useState(false)
   const chartWrite = useRef(Promise.resolve())
   const speedPeriod = selectedPeriod ?? settings?.chartPeriod ?? "1m"
+  const pauseChartWhenIdle = settings?.pauseChartWhenIdle ?? true
   const [chartWidth, setChartWidth] = useState(1000)
   const [filter, setFilter] = useState<DownloadFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -152,10 +153,13 @@ export default function App() {
           initial ||
           cursor === undefined ||
           Date.now() - cursor > speedPeriods[speedPeriod].seconds * 1000
-        const response = await api<SpeedSnapshot>(
-          `/speed?period=${speedPeriod}&maxPoints=${chartWidth}${full ? "" : `&since=${cursor}`}`,
-          { signal }
-        )
+        const query = new URLSearchParams({
+          period: speedPeriod,
+          maxPoints: String(chartWidth),
+        })
+        if (!pauseChartWhenIdle) query.set("includeIdle", "true")
+        if (!full) query.set("since", String(cursor))
+        const response = await api<SpeedSnapshot>(`/speed?${query}`, { signal })
         if (!signal.aborted) {
           speedHistory.ingestSnapshot(speedPeriod, response, full)
         }
@@ -163,11 +167,13 @@ export default function App() {
         /* Queue polling reports connection errors. */
       }
     },
-    [speedHistory, speedPeriod, chartWidth]
+    [speedHistory, speedPeriod, chartWidth, pauseChartWhenIdle]
   )
   usePolling(
     pollSpeed,
-    activeCount > 0 && !connectionError ? liveSampleIntervalMs : null,
+    !connectionError && (activeCount > 0 || !pauseChartWhenIdle)
+      ? liveSampleIntervalMs
+      : null,
     !selected && !loading
   )
 
@@ -358,6 +364,7 @@ export default function App() {
                   history={speedHistory}
                   currentSpeed={totalDownloadSpeed(downloads)}
                   activeCount={activeCount}
+                  pauseWhenIdle={pauseChartWhenIdle}
                   period={speedPeriod}
                   onPeriodChange={changeSpeedPeriod}
                   onWidthChange={setChartWidth}

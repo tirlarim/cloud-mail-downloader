@@ -158,16 +158,13 @@ impl Series {
             self.points.pop_front();
         }
     }
-    fn read(&self, since: Option<u64>, max_points: usize) -> Snapshot {
-        let end = if self.active {
-            self.last
-        } else {
-            self.paused_at
-        };
+    fn read(&self, since: Option<u64>, max_points: usize, include_idle: bool) -> Snapshot {
+        let rolling = self.active || include_idle;
+        let end = if rolling { self.last } else { self.paused_at };
         let start = end.saturating_sub(self.window);
         let since = since.filter(|&time| time <= end);
         // Keep the stopped viewport independent of the rolling idle samples.
-        let stored = if self.active {
+        let stored = if rolling {
             &self.points
         } else {
             &self.paused_points
@@ -175,7 +172,7 @@ impl Series {
         let index = stored.iter().rposition(|p| p.time < start).unwrap_or(0);
         let max_points = max_points.clamp(64, 4096) as u64;
         let step = self.window.div_ceil(max_points).div_ceil(self.interval) * self.interval;
-        let pending = (self.active && self.last > self.start).then(|| self.pending());
+        let pending = (rolling && self.last > self.start).then(|| self.pending());
         let mut points: Vec<Point> = Vec::new();
         let mut key = None;
         for point in stored.iter().skip(index).chain(pending.iter()) {
@@ -268,12 +265,24 @@ impl Stats {
             );
         }
     }
-    pub fn total(&self, p: &str, since: Option<u64>, max_points: usize) -> Option<Snapshot> {
-        self.total_series.get(p).map(|s| s.read(since, max_points))
+    pub fn total(
+        &self,
+        p: &str,
+        since: Option<u64>,
+        max_points: usize,
+        include_idle: bool,
+    ) -> Option<Snapshot> {
+        self.total_series
+            .get(p)
+            .map(|s| s.read(since, max_points, include_idle))
     }
     pub fn files(&self, ids: &[String], since: Option<u64>) -> HashMap<String, Snapshot> {
         ids.iter()
-            .filter_map(|id| self.files.get(id).map(|s| (id.clone(), s.read(since, 160))))
+            .filter_map(|id| {
+                self.files
+                    .get(id)
+                    .map(|s| (id.clone(), s.read(since, 160, false)))
+            })
             .collect()
     }
 }
@@ -285,7 +294,7 @@ mod tests {
         let mut series = Series::new(0, 86_400_000, 40_000);
         series.record(500, 500, true, true);
         series.record(1000, 1500, true, true);
-        let snapshot = series.read(None, 1000);
+        let snapshot = series.read(None, 1000, false);
         let point = snapshot.points.last().unwrap();
         assert_eq!(point.bytes_per_second, Some(2000.0));
         assert_eq!(point.min_bytes_per_second, Some(1000.0));
@@ -295,7 +304,7 @@ mod tests {
         series.record(1500, 0, true, true);
         assert_eq!(
             series
-                .read(Some(snapshot.cursor), 1000)
+                .read(Some(snapshot.cursor), 1000, false)
                 .points
                 .last()
                 .unwrap()
@@ -307,15 +316,15 @@ mod tests {
     fn pauses_freeze_the_window_but_active_zero_speed_keeps_running() {
         let mut series = Series::new(0, 60_000, 500);
         series.record(500, 0, true, true);
-        assert!(series.read(None, 160).active);
+        assert!(series.read(None, 160, false).active);
         series.record(1000, 0, true, false);
         series.record(1500, 0, true, false);
-        let paused = series.read(None, 160);
+        let paused = series.read(None, 160, false);
         assert!(!paused.active);
         assert_eq!(paused.end, 1000);
         assert_eq!(paused.points.last().unwrap().bytes_per_second, Some(0.0));
         series.record(2000, 500, true, true);
-        assert_eq!(series.read(None, 160).end, 2000);
+        assert_eq!(series.read(None, 160, false).end, 2000);
     }
     #[test]
     fn missing_intervals_are_not_zero_and_storage_is_bounded_for_a_day() {
@@ -324,7 +333,7 @@ mod tests {
         series.record(5000, 500, false, true);
         assert_eq!(
             series
-                .read(None, 1000)
+                .read(None, 1000, false)
                 .points
                 .last()
                 .unwrap()
@@ -335,15 +344,15 @@ mod tests {
             series.record(time, 500, true, true);
         }
         assert!(series.points.len() <= 2163);
-        let full = series.read(None, 1000);
+        let full = series.read(None, 1000, false);
         assert!(full.points.len() <= 1003);
-        let incremental = series.read(Some(full.cursor), 1000);
+        let incremental = series.read(Some(full.cursor), 1000, false);
         assert_eq!(
             incremental.points.last().unwrap().time,
             full.points.last().unwrap().time
         );
         assert!(incremental.points.len() <= 2);
-        assert!(Stats::new(0).total("24h", None, 1000).is_some());
+        assert!(Stats::new(0).total("24h", None, 1000, false).is_some());
     }
 
     #[test]
@@ -353,13 +362,13 @@ mod tests {
         let mut cursor = None;
         for time in (1734..100_000).step_by(500) {
             series.record(time, time % 7000, true, true);
-            let delta = series.read(cursor, 64);
+            let delta = series.read(cursor, 64, false);
             if let Some(cursor) = cursor {
                 client.retain(|p| p.time <= cursor);
             }
             client.extend(delta.points);
             cursor = Some(delta.cursor);
-            assert_eq!(client, series.read(None, 64).points);
+            assert_eq!(client, series.read(None, 64, false).points);
         }
     }
 
@@ -368,12 +377,12 @@ mod tests {
         let mut series = Series::new(0, 86_400_000, 40_000);
         series.record(500, 500, true, true);
         series.set_active(false);
-        let paused = series.read(None, 1000);
+        let paused = series.read(None, 1000, false);
         assert_eq!(paused.end, 500);
         assert_eq!(paused.points.last().unwrap().bytes_per_second, Some(1000.0));
         series.set_active(true);
         series.record(1000, 500, true, true);
-        let resumed = series.read(None, 1000);
+        let resumed = series.read(None, 1000, false);
         assert_eq!(
             resumed.points.last().unwrap().max_bytes_per_second,
             Some(1000.0)
@@ -390,22 +399,41 @@ mod tests {
         series.record(500, 500, true, true);
         series.record(1000, 1000, true, true);
         series.set_active(false);
-        let frozen = series.read(None, 160);
+        let frozen = series.read(None, 160, false);
         for time in (1500..=600_000).step_by(500) {
             series.record(time, 0, true, false);
         }
-        let reloaded = series.read(None, 160);
+        let reloaded = series.read(None, 160, false);
         assert_eq!(reloaded.points, frozen.points);
         assert_eq!(reloaded.end, frozen.end);
         assert!(!reloaded.active);
+        let live_idle = series.read(None, 160, true);
+        assert_eq!(live_idle.end, 600_000);
+        assert!(!live_idle.active);
+        assert_eq!(live_idle.points.last().unwrap().bytes_per_second, Some(0.0));
         assert!(series.points.len() <= 123);
         assert!(series.paused_points.len() <= 123);
 
         series.record(600_500, 500, true, true);
-        let resumed = series.read(None, 160);
+        let resumed = series.read(None, 160, false);
         assert!(resumed.active);
         assert_eq!(resumed.end, 600_500);
         assert!(series.paused_points.is_empty());
         assert!(resumed.points.iter().all(|point| point.time > frozen.end));
+    }
+
+    #[test]
+    fn rolling_idle_history_distinguishes_zero_speed_from_missing_measurements() {
+        let mut stats = Stats::new(1000);
+        stats.record(1500, &[]);
+        let observed = stats.total("1m", None, 160, true).unwrap();
+        assert_eq!(observed.end, 1500);
+        assert_eq!(observed.points.last().unwrap().bytes_per_second, Some(0.0));
+
+        stats.record(3500, &[]);
+        let missing = stats.total("1m", Some(observed.cursor), 160, true).unwrap();
+        assert_eq!(missing.end, 3500);
+        assert_eq!(missing.points.last().unwrap().bytes_per_second, None);
+        assert_eq!(stats.total("1m", None, 160, false).unwrap().end, 1000);
     }
 }

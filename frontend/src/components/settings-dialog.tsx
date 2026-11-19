@@ -13,6 +13,7 @@ import {
   RotateCcwIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
+  SlidersVerticalIcon,
   SunMoonIcon,
 } from "lucide-react"
 import { useTheme } from "next-themes"
@@ -36,10 +37,12 @@ import {
   FieldDescription,
   FieldError,
   FieldGroup,
+  FieldLabel,
   FieldTitle,
 } from "@/components/ui/field"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
+import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Toggle } from "@/components/ui/toggle"
 import type { AppSettings, SettingsUpdate, Theme } from "@/lib/settings"
@@ -49,6 +52,7 @@ type EditableSettings = {
   maxActive: number | null
   connectionsPerFile: number
   theme: Theme
+  pauseChartWhenIdle: boolean
 }
 
 const defaults = {
@@ -56,11 +60,13 @@ const defaults = {
   maxActive: 3,
   connectionsPerFile: 8,
   theme: "system",
+  pauseChartWhenIdle: true,
 } satisfies EditableSettings
 const desktopTabs = "(min-width: 640px)"
 const sectionClass = "min-w-0 px-4 py-4 sm:min-h-[24rem] sm:px-5"
 const tabClass =
-  "h-9 gap-2 px-2.5 sm:flex-none data-active:bg-accent data-active:text-accent-foreground group-data-[variant=default]/tabs-list:data-active:shadow-none"
+  "h-9 min-w-0 gap-2 px-2.5 text-xs sm:flex-none sm:text-sm data-active:bg-accent data-active:text-accent-foreground group-data-[variant=default]/tabs-list:data-active:shadow-none"
+const tabIconClass = "hidden min-[400px]:block"
 
 function subscribeToTabLayout(notify: () => void) {
   const media = window.matchMedia(desktopTabs)
@@ -88,6 +94,8 @@ function changedSettings(
   if (next.connectionsPerFile !== previous.connectionsPerFile)
     update.connectionsPerFile = next.connectionsPerFile
   if (next.theme !== previous.theme) update.theme = next.theme
+  if (next.pauseChartWhenIdle !== previous.pauseChartWhenIdle)
+    update.pauseChartWhenIdle = next.pauseChartWhenIdle
   return update
 }
 
@@ -200,11 +208,14 @@ export function SettingsDialog({
   onSave: (update: SettingsUpdate) => Promise<void>
 }) {
   const { theme } = useTheme()
+  const pauseChartId = useId()
   const vertical = useDesktopTabs()
   const folderButton = useRef<HTMLButtonElement>(null)
   const restoreFolderFocus = useRef(false)
   const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState<"downloads" | "appearance">("downloads")
+  const [tab, setTab] = useState<"downloads" | "appearance" | "advanced">(
+    "downloads"
+  )
   const [draft, setDraft] = useState<Partial<EditableSettings>>({})
   const [previousLimit, setPreviousLimit] = useState<number>(defaults.maxActive)
   const [choosingFolder, setChoosingFolder] = useState(false)
@@ -216,6 +227,8 @@ export function SettingsDialog({
   const saved = {
     ...(settings ?? defaults),
     theme: settings?.theme ?? browserTheme,
+    pauseChartWhenIdle:
+      settings?.pauseChartWhenIdle ?? defaults.pauseChartWhenIdle,
   }
   const values = { ...saved, ...draft }
   const limitOverridden = Boolean(settings?.maxActiveOverridden)
@@ -340,7 +353,11 @@ export function SettingsDialog({
                 <Tabs
                   value={tab}
                   onValueChange={(next) => {
-                    if (next === "downloads" || next === "appearance")
+                    if (
+                      next === "downloads" ||
+                      next === "appearance" ||
+                      next === "advanced"
+                    )
                       setTab(next)
                   }}
                   orientation={vertical ? "vertical" : "horizontal"}
@@ -352,12 +369,25 @@ export function SettingsDialog({
                     className="w-full rounded-none border-b bg-muted/45 p-2 group-data-horizontal/tabs:h-auto group-data-vertical/tabs:h-auto sm:w-38 sm:shrink-0 sm:justify-start sm:border-r sm:border-b-0 sm:p-2.5"
                   >
                     <TabsTrigger value="downloads" className={tabClass}>
-                      <DownloadIcon aria-hidden="true" />
+                      <DownloadIcon
+                        className={tabIconClass}
+                        aria-hidden="true"
+                      />
                       Downloads
                     </TabsTrigger>
                     <TabsTrigger value="appearance" className={tabClass}>
-                      <SunMoonIcon aria-hidden="true" />
+                      <SunMoonIcon
+                        className={tabIconClass}
+                        aria-hidden="true"
+                      />
                       Appearance
+                    </TabsTrigger>
+                    <TabsTrigger value="advanced" className={tabClass}>
+                      <SlidersVerticalIcon
+                        className={tabIconClass}
+                        aria-hidden="true"
+                      />
+                      Advanced
                     </TabsTrigger>
                   </TabsList>
                   <TabsContent value="downloads" className={sectionClass}>
@@ -489,6 +519,50 @@ export function SettingsDialog({
                         disabled={saving}
                         onChange={(value) => edit({ theme: value })}
                       />
+                    </Field>
+                  </TabsContent>
+                  <TabsContent value="advanced" className={sectionClass}>
+                    <Field>
+                      <div className="flex items-center justify-between gap-2">
+                        <FieldLabel
+                          id={`${pauseChartId}-label`}
+                          htmlFor={pauseChartId}
+                        >
+                          Pause speed chart when idle
+                        </FieldLabel>
+                        <ResetSetting
+                          label="pause speed chart when idle"
+                          disabled={
+                            saving ||
+                            values.pauseChartWhenIdle ===
+                              defaults.pauseChartWhenIdle
+                          }
+                          onReset={() =>
+                            edit({
+                              pauseChartWhenIdle: defaults.pauseChartWhenIdle,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <FieldDescription
+                          id={`${pauseChartId}-description`}
+                          className="text-xs"
+                        >
+                          Freeze the total speed chart while no files are
+                          downloading.
+                        </FieldDescription>
+                        <Switch
+                          id={pauseChartId}
+                          aria-labelledby={`${pauseChartId}-label`}
+                          aria-describedby={`${pauseChartId}-description`}
+                          checked={values.pauseChartWhenIdle}
+                          disabled={saving}
+                          onCheckedChange={(checked) =>
+                            edit({ pauseChartWhenIdle: checked })
+                          }
+                        />
+                      </div>
                     </Field>
                   </TabsContent>
                 </Tabs>

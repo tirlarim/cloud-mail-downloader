@@ -73,7 +73,7 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
         defaults,
         json!({
             "defaultDirectory":null, "maxActive":3, "maxActiveOverridden":false,
-            "connectionsPerFile":8, "theme":null, "chartPeriod":"1m"
+            "connectionsPerFile":8, "theme":null, "chartPeriod":"1m", "pauseChartWhenIdle":true
         })
     );
 
@@ -107,12 +107,17 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
         StatusCode::OK,
     )
     .await?;
-    let saved = request(&app, Some(json!({"chartPeriod":"6h"})), StatusCode::OK).await?;
+    let saved = request(
+        &app,
+        Some(json!({"chartPeriod":"6h", "pauseChartWhenIdle":false})),
+        StatusCode::OK,
+    )
+    .await?;
     assert_eq!(
         saved,
         json!({
             "defaultDirectory":directory, "maxActive":6, "maxActiveOverridden":false,
-            "connectionsPerFile":2, "theme":"dark", "chartPeriod":"6h"
+            "connectionsPerFile":2, "theme":"dark", "chartPeriod":"6h", "pauseChartWhenIdle":false
         })
     );
     let unlimited = request(&app, Some(json!({"maxActive":null})), StatusCode::OK).await?;

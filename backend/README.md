@@ -96,7 +96,7 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | --- | --- | --- |
 | GET | `/api/health` | status and build revision |
 | GET | `/api/settings` | Saved settings with the effective `maxActive` and `maxActiveOverridden` |
-| PATCH | `/api/settings` | Update any of `defaultDirectory`, `maxActive`, `connectionsPerFile`, `theme`, `chartPeriod`. Returns the effective settings. |
+| PATCH | `/api/settings` | Update any of `defaultDirectory`, `maxActive`, `connectionsPerFile`, `theme`, `chartPeriod`, `pauseChartWhenIdle`. Returns the effective settings. |
 | POST | `/api/links/inspect` | `{link}` → publicId, name, kind, totalBytes, checksum |
 | GET | `/api/downloads` | `{downloads: [...], finderAvailable: boolean}` |
 | POST | `/api/downloads` | `{link, directory, connections?}`. When omitted, `connections` uses the saved limit, initially `8`. |
@@ -115,6 +115,7 @@ checks the saved folder for each file before preselecting it. `theme` accepts
 `system`, `light`, or `dark`. The read response uses `null` before the first
 save so the browser can use its previous preference. `chartPeriod` uses the
 periods described below. Both numeric limits accept integers from 1 to 16.
+`pauseChartWhenIdle` defaults to `true` and controls the total speed chart in the app.
 Set `maxActive` to `null` to remove the app's active task limit. An explicit
 `CLOUDMAIL_CONCURRENT_DOWNLOADS` override also takes precedence in this mode.
 
@@ -147,8 +148,10 @@ snapshots use 160. Full windows include a boundary aggregate before the window.
 The final output bucket is provisional. `cursor` identifies the end of the last
 stable output bucket; a client must discard its previous points after the
 cursor used in its request before merging the incremental response. `origin` identifies the
-series lifetime and changes after a service restart. `end` freezes when the
-relevant transfer becomes inactive. A separate bounded copy preserves that
+series lifetime and changes after a service restart. `end` normally freezes when
+the relevant transfer becomes inactive. Pass `includeIdle=true` to `/api/speed`
+to read the rolling total window during idle time. `active` still describes
+transfer activity. A separate bounded copy preserves the
 stopped viewport until transfer resumes or the service restarts, so a full page
 reload does not lose it while rolling idle samples expire. Observed idle intervals remain zero
 for later recovery. History is bounded in memory and resets on service restart.

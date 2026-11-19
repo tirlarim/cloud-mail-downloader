@@ -61,6 +61,7 @@ type DownloadSpeedChartProps = {
   history: SpeedHistory
   currentSpeed: number
   activeCount: number
+  pauseWhenIdle: boolean
   period: SpeedPeriod
   onPeriodChange: (period: SpeedPeriod) => void
   onWidthChange: (width: number) => void
@@ -71,6 +72,7 @@ export default memo(function DownloadSpeedChart({
   history,
   currentSpeed,
   activeCount,
+  pauseWhenIdle,
   period,
   onPeriodChange,
   onWidthChange,
@@ -102,7 +104,8 @@ export default memo(function DownloadSpeedChart({
     }),
     [end, samples, peak]
   )
-  const paused = activeCount === 0
+  const idle = activeCount === 0
+  const paused = pauseWhenIdle && idle
   const empty =
     connected &&
     paused &&
@@ -147,7 +150,7 @@ export default memo(function DownloadSpeedChart({
           </p>
           <p className="text-xs text-muted-foreground">
             All downloads ·{" "}
-            {connected && paused
+            {connected && idle
               ? "No active transfers"
               : `${activeCount} downloading`}
           </p>

@@ -10,6 +10,7 @@ export type AppSettings = {
   connectionsPerFile: number
   theme: Theme | null
   chartPeriod: SpeedPeriod
+  pauseChartWhenIdle: boolean
 }
 
 export type SettingsUpdate = Partial<Omit<AppSettings, "maxActiveOverridden">>

@@ -46,6 +46,8 @@ Open **Settings** using the gear icon. Choose a default download folder to use i
 
 Use **Reset** to restore one field or **Reset all** to restore the defaults in the dialog. Click **Save settings** to apply changes and keep the dialog open. Click **Close** to exit after saving, or **Cancel** to discard pending changes.
 
+In **Advanced**, turn off **Pause speed chart when idle** to keep the total speed chart moving between downloads.
+
 ## Stop and restart
 
 Keep the app running while downloading. Closing the browser tab or the app's window leaves downloads running. Click **Open Downloads** in the app to return to the queue.
