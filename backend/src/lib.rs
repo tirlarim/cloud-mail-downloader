@@ -7,5 +7,6 @@ pub mod model;
 pub mod provider;
 pub mod recovery;
 pub mod service;
+pub mod settings;
 pub mod stats;
 pub mod store;

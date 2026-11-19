@@ -3,8 +3,9 @@ use crate::{
     model::RemoteFile,
     provider::Provider,
     service::{Add, Command, Service},
+    settings::{Settings, SettingsUpdate},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use axum::{
     Extension, Json, Router,
     extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State},
@@ -13,7 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tower_http::{
@@ -51,6 +52,7 @@ pub fn router(state: AppState, web: PathBuf) -> Router {
             get(|| async { Json(json!({"status":"ok","version":env!("CLOUDMAIL_VERSION")})) }),
         )
         .route("/api/downloads", get(list).post(add))
+        .route("/api/settings", get(settings).patch(update_settings))
         .route("/api/downloads/{id}", axum::routing::delete(remove))
         .route("/api/downloads/{id}/actions", post(action))
         .route("/api/downloads/{id}/reveal", post(reveal))
@@ -113,7 +115,10 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
     if request.uri().path().starts_with("/api/")
         && matches!(
             *request.method(),
-            axum::http::Method::POST | axum::http::Method::PUT | axum::http::Method::DELETE
+            axum::http::Method::POST
+                | axum::http::Method::PUT
+                | axum::http::Method::PATCH
+                | axum::http::Method::DELETE
         )
         && !request
             .headers()
@@ -222,6 +227,38 @@ async fn add(State(s): State<AppState>, Json(add): Json<Add>) -> ApiResult<Value
     s.service.command(Command::Add(add)).await?;
     Ok(Json(json!({"ok":true})))
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsResponse {
+    #[serde(flatten)]
+    values: Settings,
+    max_active_overridden: bool,
+}
+
+async fn settings(State(s): State<AppState>) -> Json<SettingsResponse> {
+    let (mut values, limit) = s.service.settings().await;
+    if let Some(limit) = limit {
+        values.max_active = limit;
+    }
+    Json(SettingsResponse {
+        values,
+        max_active_overridden: limit.is_some(),
+    })
+}
+
+async fn update_settings(
+    State(s): State<AppState>,
+    Json(mut update): Json<SettingsUpdate>,
+) -> ApiResult<SettingsResponse> {
+    if let Some(Some(directory)) = &mut update.default_directory {
+        let (path, _) = allowed(directory)?;
+        files::ensure_writable(&path)?;
+        *directory = path.to_str().context("Invalid folder path")?.to_owned();
+    }
+    s.service.command(Command::UpdateSettings(update)).await?;
+    Ok(settings(State(s)).await)
+}
 #[derive(Deserialize)]
 struct Link {
     link: String,
@@ -272,7 +309,7 @@ fn roots() -> Vec<PathBuf> {
     roots
 }
 fn allowed(raw: &str) -> Result<(PathBuf, PathBuf)> {
-    let path = std::fs::canonicalize(raw)?;
+    let path = std::fs::canonicalize(raw).context("The destination folder is unavailable")?;
     let root = roots()
         .into_iter()
         .find(|r| path.starts_with(r))

@@ -74,9 +74,13 @@ recovery limits and format-independent repair procedure.
 | `CLOUDMAIL_DATA_DIR` | `data` | Queue and exclusive service lock |
 | `CLOUDMAIL_WEB_DIR` | `web-dist` | Built frontend assets |
 | `CLOUDMAIL_ARIA2` | `aria2c` on PATH | aria2 executable |
-| `CLOUDMAIL_CONCURRENT_DOWNLOADS` | `3` | Active file limit, 1–16 |
+| `CLOUDMAIL_CONCURRENT_DOWNLOADS` | saved setting, initially `3` | Overrides the active task limit when set, 1–16 |
 | `CLOUDMAIL_FINDER` | `1` on macOS | Set to `0` to disable opening Finder |
 | `RUST_LOG` | service info | tracing filter |
+
+The service stores user settings in `jobs.sqlite`. The active task limit applies
+to scheduling immediately. When you lower the limit, active tasks continue and
+new tasks wait for a slot. A connection limit change applies to jobs added afterward.
 
 The local API restricts Host/Origin, requires JSON for writes, and limits request
 bodies. The folder picker browses the home directory and mounted volumes. Symlink
@@ -91,9 +95,11 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | Method | Route | Request / response |
 | --- | --- | --- |
 | GET | `/api/health` | status and build revision |
+| GET | `/api/settings` | Saved settings with the effective `maxActive` and `maxActiveOverridden` |
+| PATCH | `/api/settings` | Update any of `defaultDirectory`, `maxActive`, `connectionsPerFile`, `theme`, `chartPeriod`. Returns the effective settings. |
 | POST | `/api/links/inspect` | `{link}` → publicId, name, kind, totalBytes, checksum |
 | GET | `/api/downloads` | `{downloads: [...], finderAvailable: boolean}` |
-| POST | `/api/downloads` | `{link, directory, connections?: 8}` |
+| POST | `/api/downloads` | `{link, directory, connections?}`. When omitted, `connections` uses the saved limit, initially `8`. |
 | POST | `/api/downloads/:id/actions` | `{action: "pause" \| "resume" \| "retry" \| "redownload"}` |
 | POST | `/api/downloads/:id/reveal` | `{target: "file" \| "directory"}` → open Finder using the stored download path |
 | PUT | `/api/downloads/:id/comment` | `{comment}` |
@@ -103,6 +109,12 @@ milliseconds; sizes and rates use bytes and bytes/second.
 | POST | `/api/destinations/check` | `{folderId, file}` → destination or error |
 | GET | `/api/speed?period=1m&maxPoints=1000&since=...` | Speed snapshot |
 | POST | `/api/speed/files` | `{ids: [...], since?: timestamp}` → `{files: {id: snapshot}}` |
+
+Set `defaultDirectory` to `null` to ask for a folder for each file. The web app
+checks the saved folder for each file before preselecting it. `theme` accepts
+`system`, `light`, or `dark`. The read response uses `null` before the first
+save so the browser can use its previous preference. `chartPeriod` uses the
+periods described below. Both numeric limits accept integers from 1 to 16.
 
 Finder actions use macOS `/usr/bin/open` directly from Rust. File paths are
 revealed with `-R`; directories are opened explicitly with Finder. A missing or

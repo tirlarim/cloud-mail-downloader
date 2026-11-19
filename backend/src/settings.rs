@@ -1,0 +1,95 @@
+use crate::stats::PERIODS;
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Deserializer, Serialize};
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub default_directory: Option<String>,
+    pub max_active: usize,
+    pub connections_per_file: u32,
+    pub theme: Option<Theme>,
+    pub chart_period: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            default_directory: None,
+            max_active: 3,
+            connections_per_file: 8,
+            theme: None,
+            chart_period: "1m".into(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SettingsUpdate {
+    #[serde(default, deserialize_with = "deserialize_directory")]
+    pub default_directory: Option<Option<String>>,
+    pub max_active: Option<usize>,
+    pub connections_per_file: Option<u32>,
+    pub theme: Option<Theme>,
+    pub chart_period: Option<String>,
+}
+
+fn deserialize_directory<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    // A missing field leaves the setting alone. JSON null clears it.
+    Option::deserialize(deserializer).map(Some)
+}
+
+impl Settings {
+    pub(crate) fn apply(&mut self, update: SettingsUpdate, limit_overridden: bool) -> Result<()> {
+        if let Some(limit) = update.max_active {
+            ensure!(
+                !limit_overridden,
+                "The active task limit is set by CLOUDMAIL_CONCURRENT_DOWNLOADS"
+            );
+            validate_max_active(limit)?;
+            self.max_active = limit;
+        }
+        if let Some(connections) = update.connections_per_file {
+            validate_connections(connections)?;
+            self.connections_per_file = connections;
+        }
+        if let Some(directory) = update.default_directory {
+            self.default_directory = directory;
+        }
+        if let Some(theme) = update.theme {
+            self.theme = Some(theme);
+        }
+        if let Some(period) = update.chart_period {
+            ensure!(PERIODS.contains(&period.as_str()), "Unknown chart period");
+            self.chart_period = period;
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_max_active(value: usize) -> Result<()> {
+    ensure!(
+        (1..=16).contains(&value),
+        "Concurrent downloads must be between 1 and 16"
+    );
+    Ok(())
+}
+
+pub(crate) fn validate_connections(value: u32) -> Result<()> {
+    ensure!(
+        (1..=16).contains(&value),
+        "Connections must be between 1 and 16"
+    );
+    Ok(())
+}

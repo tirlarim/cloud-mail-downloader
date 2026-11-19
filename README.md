@@ -27,7 +27,7 @@ Windows and Linux packages are not available in this release. To build from sour
 
 1. Click **Add link**.
 2. Paste a public Mail.ru Cloud link to a single file and click **Check link**.
-3. Click **Choose folder** and select where to save it.
+3. Confirm the default folder or click **Choose folder** to select where to save the file.
 4. Click **Add to queue**.
 
 The application downloads the file, verifies it, and marks it **Completed** when the checks pass. You can pause and resume transfers from the queue. Open a download's details to view its progress or add a note.
@@ -37,6 +37,12 @@ If a completed file is deleted or moved, its status changes to **File missing**.
 Files are saved on the computer running the application. The folder picker includes that computer's home folder and mounted volumes. Folder links and private shares that require sign-in are not supported.
 
 On a local Mac, click **Save path** in the download details to show the file in Finder, or **Save directory** to open its folder. If the file is missing, its folder opens instead. When Finder is unavailable or the page is accessed remotely, clicking a path copies it.
+
+## Settings
+
+Open **Settings** using the gear icon. Choose a default download folder to use in **Add link**, or select **Always ask** to choose a folder for each new file. You can change the folder for a single download in **Add link**.
+
+**Maximum active tasks** includes transfers, verification, and repair. If you lower the limit, active tasks continue. New tasks start when a slot is free. **Connections per file** sets the maximum for new downloads. Use **Appearance** to choose the system, light, or dark theme. The app also remembers the period you select on the speed chart.
 
 ## Stop and restart
 

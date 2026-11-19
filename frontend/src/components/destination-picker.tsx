@@ -19,6 +19,7 @@ import { Separator } from "@/components/ui/separator"
 import {
   destinationIssue,
   destinationService,
+  type DestinationFolder,
   type DestinationVolume,
   type DownloadDestination,
   type FolderListing,
@@ -31,17 +32,16 @@ type Location =
   | { kind: "volumes"; volumes: readonly DestinationVolume[] }
   | { kind: "folder"; listing: FolderListing }
 
-export function DestinationPicker({
-  file,
-  initialFolderId,
-  onSelect,
-  onCancel,
-}: {
-  file: RemoteFile
+type DestinationPickerProps = {
   initialFolderId: string | null
-  onSelect: (destination: DownloadDestination) => void
   onCancel: () => void
-}) {
+} & (
+  | { file: RemoteFile; onSelect: (destination: DownloadDestination) => void }
+  | { file?: undefined; onSelect: (folder: DestinationFolder) => void }
+)
+
+export function DestinationPicker(props: DestinationPickerProps) {
+  const { file, initialFolderId, onCancel } = props
   const request = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const [navigation, setNavigation] = useState({ folderId: initialFolderId })
@@ -51,7 +51,8 @@ export function DestinationPicker({
 
   const listing = location.kind === "folder" ? location.listing : null
   const issue =
-    listing && destinationIssue(listing.folder, listing.volume, file.totalBytes)
+    listing &&
+    destinationIssue(listing.folder, listing.volume, file?.totalBytes ?? 0)
 
   useEffect(() => {
     const id = ++request.current
@@ -90,19 +91,26 @@ export function DestinationPicker({
 
   async function selectFolder() {
     if (!listing || issue || checking) return
+    if (!props.file) {
+      props.onSelect(listing.folder)
+      return
+    }
 
     const id = ++request.current
     setChecking(true)
     setError(null)
     try {
-      const result = await destinationService.check(listing.folder.id, file)
+      const result = await destinationService.check(
+        listing.folder.id,
+        props.file
+      )
       if (id !== request.current) return
       if ("error" in result) {
         setError(result.error)
         return
       }
 
-      onSelect(result.destination)
+      props.onSelect(result.destination)
     } catch {
       if (id === request.current)
         setError("Could not check this folder. Try again.")
@@ -115,10 +123,11 @@ export function DestinationPicker({
     <>
       <DialogHeader>
         <DialogTitle ref={heading} tabIndex={-1}>
-          Choose download folder
+          {file ? "Choose download folder" : "Choose default folder"}
         </DialogTitle>
         <DialogDescription>
-          Folders on the download host · {formatSize(file.totalBytes)} required
+          Folders on the download host
+          {file && ` · ${formatSize(file.totalBytes)} required`}
         </DialogDescription>
       </DialogHeader>
 
@@ -164,7 +173,8 @@ export function DestinationPicker({
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {formatSize(volume.availableBytes)} free
-                  {volume.availableBytes < file.totalBytes &&
+                  {file &&
+                    volume.availableBytes < file.totalBytes &&
                     " · Not enough space"}
                 </span>
               </span>

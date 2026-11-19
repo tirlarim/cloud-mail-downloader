@@ -5,6 +5,7 @@ use crate::{
     model::{Download, Status, now},
     provider::Provider,
     recovery,
+    settings::{Settings, SettingsUpdate, validate_connections},
     stats::Stats,
     store::Store,
 };
@@ -29,11 +30,7 @@ use tokio_util::sync::CancellationToken;
 pub struct Add {
     pub link: String,
     pub directory: String,
-    #[serde(default = "default_connections")]
-    pub connections: u32,
-}
-fn default_connections() -> u32 {
-    8
+    pub connections: Option<u32>,
 }
 const MAX_CHECKSUM_RETRIES: u32 = 2;
 async fn refresh_completed_file(job: &mut Download) {
@@ -70,6 +67,7 @@ pub enum Command {
     Action(String, String),
     Comment(String, String),
     Remove(String),
+    UpdateSettings(SettingsUpdate),
     Shutdown,
 }
 pub struct Request {
@@ -80,6 +78,8 @@ pub struct Request {
 pub struct Service {
     pub jobs: Arc<RwLock<Vec<Download>>>,
     pub stats: Arc<RwLock<Stats>>,
+    settings: Arc<RwLock<Settings>>,
+    max_active_override: Option<usize>,
     tx: mpsc::Sender<Request>,
 }
 impl Service {
@@ -91,12 +91,16 @@ impl Service {
             .context("Service stopped")?;
         result.await.context("Service stopped")?
     }
+    pub async fn settings(&self) -> (Settings, Option<usize>) {
+        (self.settings.read().await.clone(), self.max_active_override)
+    }
     pub async fn start(
         store: Store,
         engine: Engine,
         provider: Provider,
-        max_active: usize,
+        max_active_override: Option<usize>,
     ) -> Result<(Self, JoinHandle<Result<()>>)> {
+        let settings = Arc::new(RwLock::new(store.load_settings().await?));
         let mut jobs = store.load().await?;
         for job in &mut jobs {
             // Resume is explicit after a service restart, as in the native app.
@@ -115,6 +119,8 @@ impl Service {
         let service = Self {
             jobs: jobs.clone(),
             stats: stats.clone(),
+            settings: settings.clone(),
+            max_active_override,
             tx,
         };
         let coordinator = Coordinator {
@@ -125,7 +131,8 @@ impl Service {
             engine,
             provider,
             running: HashMap::new(),
-            max_active,
+            settings,
+            max_active_override,
         };
         Ok((service, tokio::spawn(coordinator.run(rx))))
     }
@@ -155,7 +162,8 @@ struct Coordinator {
     engine: Engine,
     provider: Provider,
     running: HashMap<String, Running>,
-    max_active: usize,
+    settings: Arc<RwLock<Settings>>,
+    max_active_override: Option<usize>,
 }
 impl Coordinator {
     async fn run(mut self, mut rx: mpsc::Receiver<Request>) -> Result<()> {
@@ -237,10 +245,10 @@ impl Coordinator {
     async fn handle(&mut self, command: Command) -> Result<()> {
         match command {
             Command::Add(add) => {
-                ensure!(
-                    (1..=16).contains(&add.connections),
-                    "Connections must be between 1 and 16"
-                );
+                let connections = add
+                    .connections
+                    .unwrap_or(self.settings.read().await.connections_per_file);
+                validate_connections(connections)?;
                 let remote = self.provider.resolve(&add.link).await?;
                 let (directory, _) = files::validate_destination(&add.directory, &remote)?;
                 let path = directory.join(&remote.name).to_string_lossy().into_owned();
@@ -259,7 +267,7 @@ impl Coordinator {
                     piece_bytes: 1024 * 1024,
                     completed_pieces: 0,
                     parallel_connections: 0,
-                    max_connections: add.connections,
+                    max_connections: connections,
                     added_at: now(),
                     downloaded_at: None,
                     verified_at: None,
@@ -340,6 +348,12 @@ impl Coordinator {
                 self.stop(&id).await?;
                 self.store.delete(&id).await?;
                 self.jobs.remove(i);
+            }
+            Command::UpdateSettings(update) => {
+                let mut settings = self.settings.read().await.clone();
+                settings.apply(update, self.max_active_override.is_some())?;
+                self.store.save_settings(&settings).await?;
+                *self.settings.write().await = settings;
             }
             Command::Shutdown => {}
         }
@@ -674,8 +688,11 @@ impl Coordinator {
                 }
             }
         }
+        let max_active = self
+            .max_active_override
+            .unwrap_or(self.settings.read().await.max_active);
         for i in 0..self.jobs.len() {
-            if self.running.len() >= self.max_active {
+            if self.running.len() >= max_active {
                 break;
             }
             let job = &mut self.jobs[i];
@@ -715,6 +732,84 @@ mod tests {
     use std::path::PathBuf;
 
     #[tokio::test]
+    async fn new_settings_apply_to_new_jobs_and_available_slots() -> Result<()> {
+        let fixture = recovery::tests::Fixture::start(Vec::new(), &[]).await?;
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut coordinator = Coordinator {
+            jobs: Vec::new(),
+            view: Default::default(),
+            stats: Arc::new(RwLock::new(Stats::new(now()))),
+            store,
+            engine,
+            provider: fixture.provider.clone(),
+            running: HashMap::new(),
+            settings: Default::default(),
+            max_active_override: None,
+        };
+        for (index, connections) in [None, None, Some(7)].into_iter().enumerate() {
+            if index == 1 {
+                coordinator
+                    .handle(Command::UpdateSettings(serde_json::from_value(
+                        serde_json::json!({"connectionsPerFile":4}),
+                    )?))
+                    .await?;
+            }
+            let destination = fixture.root.path().join(index.to_string());
+            std::fs::create_dir(&destination)?;
+            coordinator
+                .handle(Command::Add(Add {
+                    link: "https://cloud.mail.ru/public/a/b".into(),
+                    directory: destination.to_str().unwrap().into(),
+                    connections,
+                }))
+                .await?;
+        }
+        assert_eq!(
+            coordinator
+                .jobs
+                .iter()
+                .map(|job| job.max_connections)
+                .collect::<Vec<_>>(),
+            [8, 4, 7]
+        );
+
+        // Keep two active jobs stable while the scheduler processes the changes.
+        for job in &mut coordinator.jobs[..2] {
+            job.status = Status::Resolving;
+            coordinator.running.insert(
+                job.id.clone(),
+                Running::Resolving(tokio::spawn(std::future::pending())),
+            );
+        }
+        coordinator
+            .handle(Command::UpdateSettings(serde_json::from_value(
+                serde_json::json!({"maxActive":1}),
+            )?))
+            .await?;
+        coordinator.tick().await?;
+        assert_eq!(coordinator.running.len(), 2);
+        assert_eq!(coordinator.jobs[2].status, Status::Queued);
+
+        coordinator
+            .handle(Command::UpdateSettings(serde_json::from_value(
+                serde_json::json!({"maxActive":3}),
+            )?))
+            .await?;
+        coordinator.tick().await?;
+        assert_eq!(coordinator.running.len(), 3);
+        assert_eq!(coordinator.jobs[2].status, Status::Resolving);
+        for id in coordinator.running.keys().cloned().collect::<Vec<_>>() {
+            coordinator.stop(&id).await?;
+        }
+        coordinator.engine.shutdown().await;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn completed_files_are_checked_at_startup_and_while_running() -> Result<()> {
         // Empty completed files must also be tracked without treating their size as absence.
         let fixture = recovery::tests::Fixture::start(Vec::new(), &[]).await?;
@@ -731,7 +826,7 @@ mod tests {
         ))
         .await?;
         let (service, worker) =
-            Service::start(store.clone(), engine, fixture.provider.clone(), 0).await?;
+            Service::start(store.clone(), engine, fixture.provider.clone(), Some(0)).await?;
         assert_eq!(service.jobs.read().await[0].status, Status::Completed);
         let moved = fixture.root.path().join("moved.bin");
         std::fs::rename(&job.save_path, &moved)?;
@@ -755,7 +850,7 @@ mod tests {
         ))
         .await?;
         let (service, worker) =
-            Service::start(store.clone(), engine, fixture.provider.clone(), 0).await?;
+            Service::start(store.clone(), engine, fixture.provider.clone(), Some(0)).await?;
         assert_eq!(service.jobs.read().await[0].status, Status::Missing);
         assert_eq!(store.load().await?[0].status, Status::Missing);
         assert_eq!(
@@ -784,7 +879,8 @@ mod tests {
             engine,
             provider: fixture.provider.clone(),
             running: HashMap::new(),
-            max_active: 0,
+            settings: Default::default(),
+            max_active_override: Some(0),
         };
         coordinator.verified(0).await?;
         let redownload = || Command::Action(fixture.job.id.clone(), "redownload".into());
@@ -919,7 +1015,7 @@ mod tests {
         ))
         .await?;
         let (service, worker) =
-            Service::start(store.clone(), engine, fixture.provider.clone(), 0).await?;
+            Service::start(store.clone(), engine, fixture.provider.clone(), Some(0)).await?;
         assert_eq!(service.jobs.read().await[0].status, Status::Paused);
         assert_eq!(std::fs::read(files::part(&fixture.job))?, damaged);
         service.command(Command::Shutdown).await?;
@@ -937,7 +1033,8 @@ mod tests {
             engine,
             provider: fixture.provider.clone(),
             running: HashMap::new(),
-            max_active: 0,
+            settings: Default::default(),
+            max_active_override: Some(0),
         };
         let cancel = CancellationToken::new();
         let progress = Arc::new(AtomicU64::new(0));
@@ -1001,7 +1098,8 @@ mod tests {
             engine,
             provider: fixture.provider.clone(),
             running: HashMap::new(),
-            max_active: 0,
+            settings: Default::default(),
+            max_active_override: Some(0),
         };
         coordinator.verify(0);
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -1085,7 +1183,8 @@ mod tests {
             provider: Provider::new()?,
             running: HashMap::new(),
             // Prepared sources below bypass the public provider; no internet.
-            max_active: 0,
+            settings: Default::default(),
+            max_active_override: Some(0),
         };
         coordinator.verify(0);
         tokio::time::timeout(Duration::from_secs(5), async {

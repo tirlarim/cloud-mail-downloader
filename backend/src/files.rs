@@ -152,11 +152,16 @@ pub fn validate_destination(directory: &str, remote: &RemoteFile) -> Result<(Pat
             && fs::symlink_metadata(format!("{}.download", destination.display())).is_err(),
         "The destination is already in use"
     );
+    ensure_writable(&directory)?;
+    Ok((directory, available))
+}
+
+pub(crate) fn ensure_writable(directory: &Path) -> Result<()> {
     // Test actual write access and remove the temporary probe immediately.
     let probe = directory.join(format!(".cloudmail-write-{}", uuid::Uuid::new_v4()));
     File::create_new(&probe).context("This folder is read-only")?;
     fs::remove_file(&probe)?;
-    Ok((directory, available))
+    Ok(())
 }
 pub fn prepare_redownload(job: &Download) -> Result<()> {
     validate_name(&job.remote.name)?;

@@ -10,8 +10,138 @@ use cloud_mail_downloader::{
     service::{Command, Service},
     store::Store,
 };
+use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 use tower::ServiceExt;
+
+#[tokio::test]
+async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let folder = tempfile::Builder::new()
+        .prefix(".cloudmail-settings-test-")
+        .tempdir_in(dirs::home_dir().expect("The service requires a home directory"))?;
+    let directory = folder.path().canonicalize()?;
+    let database = root.path().join("jobs.sqlite");
+    let executable =
+        PathBuf::from(std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()));
+    let start = async |limit| {
+        let provider = Provider::new()?;
+        let (service, worker) = Service::start(
+            Store::open(&database).await?,
+            Engine::launch(&executable).await?,
+            provider.clone(),
+            limit,
+        )
+        .await?;
+        let app = api::router(
+            AppState {
+                service: service.clone(),
+                provider,
+                hosts: Arc::new(vec!["localhost:3040".into()]),
+                finder_enabled: false,
+            },
+            root.path().join("web"),
+        );
+        Ok::<_, anyhow::Error>((service, worker, app))
+    };
+
+    async fn request(
+        app: &axum::Router,
+        body: Option<Value>,
+        expected: StatusCode,
+    ) -> Result<Value> {
+        let method = if body.is_some() { "PATCH" } else { "GET" };
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/api/settings")
+                    .header("host", "localhost:3040")
+                    .header("content-type", "application/json")
+                    .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))?,
+            )
+            .await?;
+        assert_eq!(response.status(), expected);
+        let raw = axum::body::to_bytes(response.into_body(), 32 * 1024).await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    let (service, worker, app) = start(None).await?;
+    let defaults = request(&app, None, StatusCode::OK).await?;
+    assert_eq!(
+        defaults,
+        json!({
+            "defaultDirectory":null, "maxActive":3, "maxActiveOverridden":false,
+            "connectionsPerFile":8, "theme":null, "chartPeriod":"1m"
+        })
+    );
+
+    for body in [
+        json!({"maxActive":5, "connectionsPerFile":17}),
+        json!({"maxActive":0}),
+        json!({"chartPeriod":"realtime"}),
+        json!({"defaultDirectory":directory.join("unavailable")}),
+    ] {
+        assert!(request(&app, Some(body), StatusCode::BAD_REQUEST).await?["error"].is_string());
+    }
+    assert_eq!(request(&app, None, StatusCode::OK).await?, defaults);
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/settings")
+                .header("host", "localhost:3040")
+                .body(Body::from("{}"))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    request(
+        &app,
+        Some(json!({
+            "defaultDirectory":directory, "maxActive":6, "connectionsPerFile":2, "theme":"dark"
+        })),
+        StatusCode::OK,
+    )
+    .await?;
+    let saved = request(&app, Some(json!({"chartPeriod":"6h"})), StatusCode::OK).await?;
+    assert_eq!(
+        saved,
+        json!({
+            "defaultDirectory":directory, "maxActive":6, "maxActiveOverridden":false,
+            "connectionsPerFile":2, "theme":"dark", "chartPeriod":"6h"
+        })
+    );
+    service.command(Command::Shutdown).await?;
+    worker.await??;
+
+    let (service, worker, app) = start(Some(4)).await?;
+    let settings = request(&app, None, StatusCode::OK).await?;
+    assert_eq!(settings["maxActive"], 4);
+    assert_eq!(settings["maxActiveOverridden"], true);
+    let rejected = request(&app, Some(json!({"maxActive":7})), StatusCode::BAD_REQUEST).await?;
+    assert!(
+        rejected["error"]
+            .as_str()
+            .unwrap()
+            .contains("CLOUDMAIL_CONCURRENT_DOWNLOADS")
+    );
+    let cleared = request(&app, Some(json!({"defaultDirectory":null})), StatusCode::OK).await?;
+    assert!(cleared["defaultDirectory"].is_null());
+    service.command(Command::Shutdown).await?;
+    worker.await??;
+
+    let (service, worker, app) = start(None).await?;
+    let mut expected = saved;
+    expected["defaultDirectory"] = Value::Null;
+    assert_eq!(request(&app, None, StatusCode::OK).await?, expected);
+    service.command(Command::Shutdown).await?;
+    worker.await??;
+    Ok(())
+}
 
 #[tokio::test]
 async fn api_guards_and_queue_recovery() -> Result<()> {
@@ -24,7 +154,8 @@ async fn api_guards_and_queue_recovery() -> Result<()> {
     ))
     .await?;
     let provider = Provider::new()?;
-    let (service, worker) = Service::start(store.clone(), engine, provider.clone(), 2).await?;
+    let (service, worker) =
+        Service::start(store.clone(), engine, provider.clone(), Some(2)).await?;
     let recovered = service.jobs.read().await[0].clone();
     assert_eq!(
         recovered.status,

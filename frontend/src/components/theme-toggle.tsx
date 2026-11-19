@@ -1,36 +1,41 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react"
-import { useTheme } from "next-themes"
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import type { Theme } from "@/lib/settings"
 
 const themes = [
-  { value: "light", label: "Light theme", icon: SunIcon },
-  { value: "dark", label: "Dark theme", icon: MoonIcon },
-  { value: "system", label: "System theme", icon: MonitorIcon },
-]
+  { value: "system", label: "System", icon: MonitorIcon },
+  { value: "light", label: "Light", icon: SunIcon },
+  { value: "dark", label: "Dark", icon: MoonIcon },
+] as const
 
-export function ThemeToggle() {
-  const { theme, setTheme } = useTheme()
-
+export function ThemeToggle({
+  theme,
+  disabled,
+  onChange,
+}: {
+  theme: Theme
+  disabled: boolean
+  onChange: (theme: Theme) => void
+}) {
   return (
     <ToggleGroup
       aria-label="Color theme"
-      value={[theme ?? "system"]}
+      value={[theme]}
       onValueChange={([value]) => {
-        if (value) setTheme(value)
+        const choice = themes.find((option) => option.value === value)
+        if (choice) onChange(choice.value)
       }}
+      disabled={disabled}
       variant="segmented"
+      size="sm"
       spacing={1}
       className="shrink-0 bg-muted p-1 text-muted-foreground"
     >
       {themes.map(({ value, label, icon: Icon }) => (
-        <ToggleGroupItem
-          key={value}
-          value={value}
-          aria-label={label}
-          title={label}
-        >
+        <ToggleGroupItem key={value} value={value}>
           <Icon aria-hidden="true" />
+          {label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

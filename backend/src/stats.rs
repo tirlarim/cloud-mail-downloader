@@ -2,7 +2,7 @@ use crate::model::{Download, Status};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 
-const PERIODS: [&str; 7] = ["1m", "5m", "30m", "3h", "6h", "12h", "24h"];
+pub(crate) const PERIODS: [&str; 7] = ["1m", "5m", "30m", "3h", "6h", "12h", "24h"];
 
 pub fn period(value: &str) -> Option<(u64, u64)> {
     match value {

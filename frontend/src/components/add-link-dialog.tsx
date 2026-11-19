@@ -31,8 +31,10 @@ import {
 import { formatSize, type RemoteFile } from "@/lib/downloads"
 
 export function AddLinkDialog({
+  defaultDirectory,
   onAdd,
 }: {
+  defaultDirectory: string | null
   onAdd: (file: RemoteFile, destination: DownloadDestination) => Promise<void>
 }) {
   const input = useRef<HTMLInputElement>(null)
@@ -84,7 +86,29 @@ export function AddLinkDialog({
           method: "POST",
           body: JSON.stringify({ link: value }),
         })
-        if (id === request.current) setFile(result)
+        if (id !== request.current) return
+        if (defaultDirectory) {
+          try {
+            const checked = await destinationService.check(
+              defaultDirectory,
+              result
+            )
+            if (id !== request.current) return
+            if ("error" in checked) {
+              setDestinationError(checked.error)
+            } else {
+              setDestination(checked.destination)
+            }
+          } catch (error) {
+            if (id !== request.current) return
+            setDestinationError(
+              error instanceof Error
+                ? error.message
+                : "Could not check the default folder."
+            )
+          }
+        }
+        setFile(result)
       } catch (error) {
         if (id === request.current) {
           setError(
@@ -227,9 +251,11 @@ export function AddLinkDialog({
                             </FieldDescription>
                           </div>
                         ) : (
-                          <FieldDescription>
-                            Choose a folder before adding the download.
-                          </FieldDescription>
+                          !destinationError && (
+                            <FieldDescription>
+                              Choose a folder before adding the download.
+                            </FieldDescription>
+                          )
                         )}
                         <Button
                           ref={folderButton}

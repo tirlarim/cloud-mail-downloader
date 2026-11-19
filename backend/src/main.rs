@@ -4,6 +4,7 @@ use cloud_mail_downloader::{
     engine::Engine,
     provider::Provider,
     service::{Command, Service},
+    settings::validate_max_active,
     store::Store,
 };
 use fs2::FileExt;
@@ -51,13 +52,15 @@ async fn main() -> Result<()> {
         PathBuf::from(std::env::var_os("CLOUDMAIL_ARIA2").unwrap_or_else(|| "aria2c".into()));
     let engine = Engine::launch_guarded(&executable, &data).await?;
     let provider = Provider::new()?;
-    let concurrency = std::env::var("CLOUDMAIL_CONCURRENT_DOWNLOADS")
-        .unwrap_or_else(|_| "3".into())
-        .parse::<usize>()?;
-    ensure!(
-        (1..=16).contains(&concurrency),
-        "Concurrent downloads must be between 1 and 16"
-    );
+    let concurrency = match std::env::var("CLOUDMAIL_CONCURRENT_DOWNLOADS") {
+        Ok(value) => {
+            let limit = value.parse::<usize>()?;
+            validate_max_active(limit)?;
+            Some(limit)
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        Err(error) => return Err(error.into()),
+    };
     let (service, mut coordinator) = Service::start(
         Store::open(&data.join("jobs.sqlite")).await?,
         engine,

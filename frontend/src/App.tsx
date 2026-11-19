@@ -1,15 +1,23 @@
-import { lazy, Suspense, useCallback, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { CloudDownloadIcon } from "lucide-react"
+import { useTheme } from "next-themes"
 import { AddLinkDialog } from "@/components/add-link-dialog"
 import { DownloadDetails } from "@/components/download-details"
 import { DownloadQueue } from "@/components/download-queue"
-import { ThemeToggle } from "@/components/theme-toggle"
+import { SettingsDialog } from "@/components/settings-dialog"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { FieldError } from "@/components/ui/field"
 import { usePolling } from "@/hooks/use-polling"
 import { api } from "@/lib/api"
 import { canUseFinder } from "@/lib/paths"
 import type { DownloadDestination } from "@/lib/destinations"
+import {
+  updateSettings,
+  type AppSettings,
+  type SettingsUpdate,
+} from "@/lib/settings"
 import {
   downloadGroup,
   totalDownloadSpeed,
@@ -31,6 +39,7 @@ const DownloadSpeedChart = lazy(
 )
 
 export default function App() {
+  const { setTheme } = useTheme()
   const [downloads, setDownloads] = useState<Download[]>([])
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState<string | null>(null)
@@ -38,7 +47,12 @@ export default function App() {
   const [finderAvailable, setFinderAvailable] = useState(false)
   const [speedHistory] = useState(() => new SpeedHistory())
   const [fileHistories] = useState(() => new Map<string, SpeedHistory>())
-  const [speedPeriod, setSpeedPeriod] = useState<SpeedPeriod>("1m")
+  const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [selectedPeriod, setSelectedPeriod] = useState<SpeedPeriod | null>(null)
+  const [chartPeriodError, setChartPeriodError] = useState(false)
+  const chartWrite = useRef(Promise.resolve())
+  const speedPeriod = selectedPeriod ?? settings?.chartPeriod ?? "1m"
   const [chartWidth, setChartWidth] = useState(1000)
   const [filter, setFilter] = useState<DownloadFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -48,6 +62,43 @@ export default function App() {
     ({ status }) => status === "downloading"
   ).length
   const comment = selected ? (drafts[selected.id] ?? selected.comment) : ""
+
+  const loadSettings = useCallback(async (signal?: AbortSignal) => {
+    setSettingsError(null)
+    try {
+      const result = await api<AppSettings>("/settings", { signal })
+      if (!signal?.aborted) setSettings(result)
+    } catch (error) {
+      if (!signal?.aborted) {
+        setSettingsError(
+          error instanceof Error ? error.message : "Could not load settings."
+        )
+      }
+    }
+  }, [])
+  usePolling(loadSettings, null)
+
+  const savedTheme = settings?.theme
+  useEffect(() => {
+    if (savedTheme) setTheme(savedTheme)
+  }, [savedTheme, setTheme])
+
+  async function saveAppSettings(update: SettingsUpdate) {
+    setSettings(await updateSettings(update))
+  }
+
+  function changeSpeedPeriod(period: SpeedPeriod) {
+    setSelectedPeriod(period)
+    setChartPeriodError(false)
+    const save = chartWrite.current.then(async () => {
+      try {
+        await updateSettings({ chartPeriod: period })
+      } catch {
+        if (chartWrite.current === save) setChartPeriodError(true)
+      }
+    })
+    chartWrite.current = save
+  }
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
@@ -244,7 +295,12 @@ export default function App() {
           </div>
           {connectionError && <Badge variant="destructive">Disconnected</Badge>}
           <div className="ml-auto flex items-center">
-            <ThemeToggle />
+            <SettingsDialog
+              settings={settings}
+              loadError={settingsError}
+              onRetry={() => void loadSettings()}
+              onSave={saveAppSettings}
+            />
           </div>
         </div>
       </header>
@@ -252,7 +308,10 @@ export default function App() {
       <main className="mx-auto grid w-full max-w-[112rem] gap-4 px-4 py-5 sm:px-6 sm:py-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Downloads</h1>
-          <AddLinkDialog onAdd={addDownload} />
+          <AddLinkDialog
+            defaultDirectory={settings?.defaultDirectory ?? null}
+            onAdd={addDownload}
+          />
         </div>
 
         {actionError && (
@@ -300,11 +359,23 @@ export default function App() {
                   currentSpeed={totalDownloadSpeed(downloads)}
                   activeCount={activeCount}
                   period={speedPeriod}
-                  onPeriodChange={setSpeedPeriod}
+                  onPeriodChange={changeSpeedPeriod}
                   onWidthChange={setChartWidth}
                   connected={!connectionError}
                 />
               </Suspense>
+              {chartPeriodError && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <FieldError>Could not save the chart period.</FieldError>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => changeSpeedPeriod(speedPeriod)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
             </Card>
           )}
         </div>
