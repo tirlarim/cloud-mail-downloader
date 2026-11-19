@@ -217,14 +217,15 @@ async fn bounded_ranges_resume_restart_integrity_and_publication() -> Result<()>
 }
 
 #[tokio::test]
-async fn three_files_transfer_at_the_same_time() -> Result<()> {
+async fn more_than_sixteen_files_can_transfer_at_the_same_time() -> Result<()> {
     let fixture = Fixture::start()?;
     let executable =
         PathBuf::from(std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()));
     let mut engine = Engine::launch(&executable).await?;
     let mut gids = Vec::new();
-    for index in 0..3 {
-        let job = fixture.job(&format!("parallel-{index}.bin"));
+    for index in 0..17 {
+        let mut job = fixture.job(&format!("parallel-{index}.bin"));
+        job.max_connections = 1;
         files::create_workspace(&job)?;
         gids.push(
             engine
@@ -245,7 +246,7 @@ async fn three_files_transfer_at_the_same_time() -> Result<()> {
                     transferring += 1;
                 }
             }
-            if transferring == 3 {
+            if transferring == gids.len() {
                 break Ok::<(), anyhow::Error>(());
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

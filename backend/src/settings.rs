@@ -14,7 +14,7 @@ pub enum Theme {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub default_directory: Option<String>,
-    pub max_active: usize,
+    pub max_active: Option<usize>,
     pub connections_per_file: u32,
     pub theme: Option<Theme>,
     pub chart_period: String,
@@ -24,7 +24,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             default_directory: None,
-            max_active: 3,
+            max_active: Some(3),
             connections_per_file: 8,
             theme: None,
             chart_period: "1m".into(),
@@ -35,17 +35,18 @@ impl Default for Settings {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SettingsUpdate {
-    #[serde(default, deserialize_with = "deserialize_directory")]
+    #[serde(default, deserialize_with = "deserialize_nullable")]
     pub default_directory: Option<Option<String>>,
-    pub max_active: Option<usize>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub max_active: Option<Option<usize>>,
     pub connections_per_file: Option<u32>,
     pub theme: Option<Theme>,
     pub chart_period: Option<String>,
 }
 
-fn deserialize_directory<'de, D: Deserializer<'de>>(
+fn deserialize_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<Option<String>>, D::Error> {
+) -> Result<Option<Option<T>>, D::Error> {
     // A missing field leaves the setting alone. JSON null clears it.
     Option::deserialize(deserializer).map(Some)
 }
@@ -57,7 +58,9 @@ impl Settings {
                 !limit_overridden,
                 "The active task limit is set by CLOUDMAIL_CONCURRENT_DOWNLOADS"
             );
-            validate_max_active(limit)?;
+            if let Some(limit) = limit {
+                validate_max_active(limit)?;
+            }
             self.max_active = limit;
         }
         if let Some(connections) = update.connections_per_file {

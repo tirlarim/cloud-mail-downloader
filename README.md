@@ -40,9 +40,11 @@ On a local Mac, click **Save path** in the download details to show the file in 
 
 ## Settings
 
-Open **Settings** using the gear icon. Choose a default download folder to use in **Add link**, or select **Always ask** to choose a folder for each new file. You can change the folder for a single download in **Add link**.
+Open **Settings** using the gear icon. Choose a default download folder to use in **Add link**. Reset the folder to choose a location for each new file. You can also change the folder for a single download in **Add link**.
 
-**Maximum active tasks** includes transfers, verification, and repair. If you lower the limit, active tasks continue. New tasks start when a slot is free. **Connections per file** sets the maximum for new downloads. Use **Appearance** to choose the system, light, or dark theme. The app also remembers the period you select on the speed chart.
+**Maximum active tasks** includes transfers, verification, and repair. Choose **Unlimited** to remove the app's task limit. If you lower the limit, active tasks continue and new tasks wait for a slot. **Max connections per file** applies to new downloads. Small files can use a single connection. Use **Appearance** to choose the system, light, or dark theme. The app also remembers the period you select on the speed chart.
+
+Use **Reset** to restore one field or **Reset all** to restore the defaults in the dialog. Click **Save settings** to apply changes or **Cancel** to discard them.
 
 ## Stop and restart
 

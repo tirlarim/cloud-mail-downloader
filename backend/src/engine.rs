@@ -79,7 +79,9 @@ impl Engine {
                     &format!("--rpc-secret={secret}"),
                     &format!("--stop-with-process={}", std::process::id()),
                     "--auto-save-interval=1",
-                    "--max-concurrent-downloads=16",
+                    // The coordinator owns admission. Use aria2's largest count so it
+                    // does not impose a separate queue limit in Unlimited mode.
+                    &format!("--max-concurrent-downloads={}", i32::MAX),
                     "--summary-interval=0",
                     "--console-log-level=error",
                     "--download-result=hide",

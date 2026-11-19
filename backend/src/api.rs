@@ -239,7 +239,7 @@ struct SettingsResponse {
 async fn settings(State(s): State<AppState>) -> Json<SettingsResponse> {
     let (mut values, limit) = s.service.settings().await;
     if let Some(limit) = limit {
-        values.max_active = limit;
+        values.max_active = Some(limit);
     }
     Json(SettingsResponse {
         values,

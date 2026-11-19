@@ -115,6 +115,8 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
             "connectionsPerFile":2, "theme":"dark", "chartPeriod":"6h"
         })
     );
+    let unlimited = request(&app, Some(json!({"maxActive":null})), StatusCode::OK).await?;
+    assert!(unlimited["maxActive"].is_null());
     service.command(Command::Shutdown).await?;
     worker.await??;
 
@@ -122,20 +124,27 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
     let settings = request(&app, None, StatusCode::OK).await?;
     assert_eq!(settings["maxActive"], 4);
     assert_eq!(settings["maxActiveOverridden"], true);
-    let rejected = request(&app, Some(json!({"maxActive":7})), StatusCode::BAD_REQUEST).await?;
-    assert!(
-        rejected["error"]
-            .as_str()
-            .unwrap()
-            .contains("CLOUDMAIL_CONCURRENT_DOWNLOADS")
-    );
+    for limit in [json!(7), Value::Null] {
+        let rejected = request(
+            &app,
+            Some(json!({"maxActive":limit})),
+            StatusCode::BAD_REQUEST,
+        )
+        .await?;
+        assert!(
+            rejected["error"]
+                .as_str()
+                .unwrap()
+                .contains("CLOUDMAIL_CONCURRENT_DOWNLOADS")
+        );
+    }
     let cleared = request(&app, Some(json!({"defaultDirectory":null})), StatusCode::OK).await?;
     assert!(cleared["defaultDirectory"].is_null());
     service.command(Command::Shutdown).await?;
     worker.await??;
 
     let (service, worker, app) = start(None).await?;
-    let mut expected = saved;
+    let mut expected = unlimited;
     expected["defaultDirectory"] = Value::Null;
     assert_eq!(request(&app, None, StatusCode::OK).await?, expected);
     service.command(Command::Shutdown).await?;

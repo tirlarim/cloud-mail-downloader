@@ -115,6 +115,8 @@ checks the saved folder for each file before preselecting it. `theme` accepts
 `system`, `light`, or `dark`. The read response uses `null` before the first
 save so the browser can use its previous preference. `chartPeriod` uses the
 periods described below. Both numeric limits accept integers from 1 to 16.
+Set `maxActive` to `null` to remove the app's active task limit. An explicit
+`CLOUDMAIL_CONCURRENT_DOWNLOADS` override also takes precedence in this mode.
 
 Finder actions use macOS `/usr/bin/open` directly from Rust. File paths are
 revealed with `-R`; directories are opened explicitly with Finder. A missing or

@@ -5,7 +5,7 @@ export type Theme = "system" | "light" | "dark"
 
 export type AppSettings = {
   defaultDirectory: string | null
-  maxActive: number
+  maxActive: number | null
   maxActiveOverridden: boolean
   connectionsPerFile: number
   theme: Theme | null

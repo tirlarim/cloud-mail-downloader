@@ -690,9 +690,9 @@ impl Coordinator {
         }
         let max_active = self
             .max_active_override
-            .unwrap_or(self.settings.read().await.max_active);
+            .or(self.settings.read().await.max_active);
         for i in 0..self.jobs.len() {
-            if self.running.len() >= max_active {
+            if max_active.is_some_and(|limit| self.running.len() >= limit) {
                 break;
             }
             let job = &mut self.jobs[i];
@@ -750,7 +750,11 @@ mod tests {
             settings: Default::default(),
             max_active_override: None,
         };
-        for (index, connections) in [None, None, Some(7)].into_iter().enumerate() {
+        for (index, connections) in [None, None, Some(7)]
+            .into_iter()
+            .chain(std::iter::repeat_n(None, 14))
+            .enumerate()
+        {
             if index == 1 {
                 coordinator
                     .handle(Command::UpdateSettings(serde_json::from_value(
@@ -769,8 +773,7 @@ mod tests {
                 .await?;
         }
         assert_eq!(
-            coordinator
-                .jobs
+            coordinator.jobs[..3]
                 .iter()
                 .map(|job| job.max_connections)
                 .collect::<Vec<_>>(),
@@ -796,12 +799,17 @@ mod tests {
 
         coordinator
             .handle(Command::UpdateSettings(serde_json::from_value(
-                serde_json::json!({"maxActive":3}),
+                serde_json::json!({"maxActive":null}),
             )?))
             .await?;
         coordinator.tick().await?;
-        assert_eq!(coordinator.running.len(), 3);
-        assert_eq!(coordinator.jobs[2].status, Status::Resolving);
+        assert_eq!(coordinator.running.len(), 17);
+        assert!(
+            coordinator
+                .jobs
+                .iter()
+                .all(|job| job.status == Status::Resolving)
+        );
         for id in coordinator.running.keys().cloned().collect::<Vec<_>>() {
             coordinator.stop(&id).await?;
         }
