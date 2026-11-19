@@ -32,7 +32,7 @@ Windows and Linux packages are not available in this release. To build from sour
 
 The application downloads the file, verifies it, and marks it **Completed** when the checks pass. You can pause and resume transfers from the queue. Open a download's details to view its progress or add a note.
 
-If a completed file is deleted or moved, its status changes to **File missing**. The application checks saved files when it starts and every two seconds while running. Use the **Missing** filter to find these entries. Click the trash icon in **Action** to remove an entry from the history. The saved verification result stays unchanged.
+If a completed file is deleted or moved, its status changes to **File missing**. The application checks saved files when it starts and every two seconds while running. Use the **Missing** filter to find these entries. In **Action**, click the download icon to download the file again to the same folder, or the trash icon to remove its history entry. The saved verification result stays unchanged until a new download starts. Downloading again keeps the entry and its note, and never overwrites an existing file.
 
 Files are saved on the computer running the application. The folder picker includes that computer's home folder and mounted volumes. Folder links and private shares that require sign-in are not supported.
 

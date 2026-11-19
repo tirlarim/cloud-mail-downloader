@@ -1,4 +1,5 @@
 import {
+  DownloadIcon,
   FileArchiveIcon,
   FileTextIcon,
   FileVideoIcon,
@@ -31,6 +32,7 @@ const actions = {
   pause: { label: "Pause", Icon: PauseIcon },
   resume: { label: "Resume", Icon: PlayIcon },
   retry: { label: "Retry", Icon: RotateCwIcon },
+  redownload: { label: "Download again", Icon: DownloadIcon },
   remove: { label: "Remove from history", Icon: Trash2Icon },
 }
 
@@ -99,26 +101,34 @@ export function TransferAction({
   download: Download
   onAction: (action: DownloadAction) => void
 }) {
-  const action = downloadActions[download.status]
-  if (!action) return null
+  const availableActions = downloadActions[download.status]
+  if (!availableActions) return null
 
-  const { label, Icon } = actions[action]
   return (
-    <Button
-      variant="outline"
-      size={action === "remove" ? "icon-sm" : "sm"}
-      aria-label={`${label} — ${download.name}`}
-      title={label}
-      onClick={(event) => {
-        event.stopPropagation()
-        onAction(action)
-      }}
-    >
-      <Icon
-        data-icon={action === "remove" ? undefined : "inline-start"}
-        aria-hidden="true"
-      />
-      {action !== "remove" && label}
-    </Button>
+    <div className="flex items-center gap-1">
+      {availableActions.map((action) => {
+        const { label, Icon } = actions[action]
+        const iconOnly = action === "redownload" || action === "remove"
+        return (
+          <Button
+            key={action}
+            variant="outline"
+            size={iconOnly ? "icon-sm" : "sm"}
+            aria-label={`${label} — ${download.name}`}
+            title={label}
+            onClick={(event) => {
+              event.stopPropagation()
+              onAction(action)
+            }}
+          >
+            <Icon
+              data-icon={iconOnly ? undefined : "inline-start"}
+              aria-hidden="true"
+            />
+            {!iconOnly && label}
+          </Button>
+        )
+      })}
+    </div>
   )
 }

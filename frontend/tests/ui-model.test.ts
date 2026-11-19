@@ -33,7 +33,7 @@ test("zero-byte files have finite progress and require verification", () => {
   )
 })
 
-test("missing files can be removed from history and keep their verification result", () => {
+test("missing files can be downloaded again or removed and keep their verification result", () => {
   const file = {
     status: "missing",
     totalBytes: 21,
@@ -44,7 +44,9 @@ test("missing files can be removed from history and keep their verification resu
   } as Download
   assert.equal(statusLabels[file.status], "File missing")
   assert.equal(downloadGroup(file), "missing")
-  assert.equal(downloadActions[file.status], "remove")
+  assert.deepEqual(downloadActions[file.status], ["redownload", "remove"])
+  assert.deepEqual(downloadActions.downloading, ["pause"])
+  assert.equal(downloadActions.completed, undefined)
   assert.equal(verificationStatus(file), "Verified")
   assert.equal(verificationStatus({ ...file, verifiedAt: null }), "Pending")
   assert.equal(verificationStatus({ ...file, failure: "checksum" }), "Mismatch")

@@ -39,7 +39,8 @@ export type Download = {
 
 export type DownloadFilter =
   "all" | "active" | "completed" | "missing" | "errors"
-export type DownloadAction = "pause" | "resume" | "retry" | "remove"
+export type DownloadAction =
+  "pause" | "resume" | "retry" | "redownload" | "remove"
 
 const KiB = 1024
 const MiB = 1024 * KiB
@@ -70,18 +71,19 @@ export const statusLabels: Record<DownloadStatus, string> = {
   failed: "Failed",
 }
 
-export const downloadActions: Partial<Record<DownloadStatus, DownloadAction>> =
-  {
-    queued: "pause",
-    resolving: "pause",
-    retry_waiting: "pause",
-    verifying: "pause",
-    repairing: "pause",
-    downloading: "pause",
-    paused: "resume",
-    failed: "retry",
-    missing: "remove",
-  }
+export const downloadActions: Partial<
+  Record<DownloadStatus, readonly DownloadAction[]>
+> = {
+  queued: ["pause"],
+  resolving: ["pause"],
+  retry_waiting: ["pause"],
+  verifying: ["pause"],
+  repairing: ["pause"],
+  downloading: ["pause"],
+  paused: ["resume"],
+  failed: ["retry"],
+  missing: ["redownload", "remove"],
+}
 
 export type RemoteFile = Pick<
   Download,
