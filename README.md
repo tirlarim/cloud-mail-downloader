@@ -34,6 +34,8 @@ The application downloads the file, verifies it, and marks it **Completed** when
 
 If a completed file is deleted or moved, its status changes to **File missing**. The application checks saved files when it starts and every two seconds while running. Use the **Missing** filter to find these entries. In **Action**, click the download icon to download the file again to the same folder, or the trash icon to remove its history entry. The saved verification result stays unchanged until a new download starts. Downloading again keeps the entry and its note, and never overwrites an existing file.
 
+If you enter the same link and destination again in **Add link**, choose **Download again** to reuse the missing file’s queue entry.
+
 Files are saved on the computer running the application. The folder picker includes that computer's home folder and mounted volumes. Folder links and private shares that require sign-in are not supported.
 
 On a local Mac, click **Save path** in the download details to show the file in Finder, or **Save directory** to open its folder. If the file is missing, its folder opens instead. When Finder is unavailable or the page is accessed remotely, clicking a path copies it.

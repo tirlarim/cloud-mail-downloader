@@ -90,6 +90,26 @@ export type RemoteFile = Pick<
   "name" | "kind" | "totalBytes" | "checksum"
 > & { publicId: string }
 
+export function queuedDestination(
+  downloads: readonly Download[],
+  savePath: string,
+  file: RemoteFile
+) {
+  const download = downloads.find((entry) => entry.savePath === savePath)
+  if (!download) return null
+  const sameFile =
+    download.publicId === file.publicId &&
+    download.name === file.name &&
+    download.kind === file.kind &&
+    download.totalBytes === file.totalBytes &&
+    download.checksum === file.checksum
+  return {
+    download,
+    sameFile,
+    canRedownload: sameFile && download.status === "missing",
+  }
+}
+
 export function totalDownloadSpeed(downloads: Download[]) {
   return downloads.reduce(
     (total, download) =>

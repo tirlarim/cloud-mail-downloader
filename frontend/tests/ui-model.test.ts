@@ -5,6 +5,7 @@ import {
   downloadGroup,
   downloadProgress,
   failureMessage,
+  queuedDestination,
   statusLabels,
   verificationStatus,
   type Download,
@@ -53,6 +54,42 @@ test("missing files can be downloaded again or removed and keep their verificati
   assert.equal(failureMessage(file), null)
   assert.equal(downloadGroup({ ...file, status: "completed" }), "completed")
   assert.equal(downloadGroup({ ...file, status: "failed" }), "errors")
+})
+
+test("adding an existing destination offers a redownload only for the same missing file", () => {
+  const file = {
+    name: "file.pkg",
+    kind: "document",
+    publicId: "example/file",
+    totalBytes: 21,
+    checksum: "ABCD",
+  } as const
+  const download = {
+    ...file,
+    id: "original",
+    status: "missing",
+    savePath: "/downloads/file.pkg",
+  } as Download
+  assert.equal(
+    queuedDestination([download], download.savePath, file)?.canRedownload,
+    true
+  )
+  assert.equal(queuedDestination([download], "/other/file.pkg", file), null)
+  assert.equal(
+    queuedDestination(
+      [{ ...download, status: "paused" }],
+      download.savePath,
+      file
+    )?.canRedownload,
+    false
+  )
+  assert.equal(
+    queuedDestination([download], download.savePath, {
+      ...file,
+      checksum: "1234",
+    })?.canRedownload,
+    false
+  )
 })
 
 test("server histories recover missed samples and preserve missing intervals", () => {

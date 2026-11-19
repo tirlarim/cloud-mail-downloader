@@ -28,14 +28,25 @@ import {
   destinationService,
   type DownloadDestination,
 } from "@/lib/destinations"
-import { formatSize, type RemoteFile } from "@/lib/downloads"
+import {
+  formatSize,
+  queuedDestination,
+  type Download,
+  type RemoteFile,
+} from "@/lib/downloads"
 
 export function AddLinkDialog({
   defaultDirectory,
+  downloads,
   onAdd,
+  onRedownload,
+  onShowDownload,
 }: {
   defaultDirectory: string | null
+  downloads: readonly Download[]
   onAdd: (file: RemoteFile, destination: DownloadDestination) => Promise<void>
+  onRedownload: (id: string) => Promise<void>
+  onShowDownload: (id: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const request = useRef(0)
@@ -50,6 +61,17 @@ export function AddLinkDialog({
   )
   const [destinationError, setDestinationError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const existing =
+    file && destination
+      ? queuedDestination(downloads, destination.savePath, file)
+      : null
+  const submitLabel = !file
+    ? "Check link"
+    : !existing
+      ? "Add to queue"
+      : existing.canRedownload
+        ? "Download again"
+        : "View existing download"
 
   function changeValue(next: string) {
     setValue(next)
@@ -125,25 +147,36 @@ export function AddLinkDialog({
     }
 
     if (!destination) return
+    if (existing && !existing.canRedownload) {
+      onShowDownload(existing.download.id)
+      changeOpen(false)
+      return
+    }
     const id = ++request.current
     setAdding(true)
     setDestinationError(null)
     try {
-      const result = await destinationService.check(destination.folder.id, file)
-      if (id !== request.current) return
-      if ("error" in result) {
-        setDestinationError(result.error)
-        return
+      if (existing?.canRedownload) {
+        await onRedownload(existing.download.id)
+      } else {
+        const result = await destinationService.check(
+          destination.folder.id,
+          file
+        )
+        if (id !== request.current) return
+        if ("error" in result) {
+          setDestinationError(result.error)
+          return
+        }
+        await onAdd(file, result.destination)
       }
-
-      await onAdd(file, result.destination)
-      changeOpen(false)
+      if (id === request.current) changeOpen(false)
     } catch (error) {
       if (id === request.current)
         setDestinationError(
           error instanceof Error
             ? error.message
-            : "Could not add this download."
+            : "Could not queue this download."
         )
     } finally {
       if (id === request.current) setAdding(false)
@@ -274,6 +307,15 @@ export function AddLinkDialog({
                       {destinationError && (
                         <FieldError>{destinationError}</FieldError>
                       )}
+                      {existing && !destinationError && (
+                        <FieldDescription>
+                          {existing.canRedownload
+                            ? "The file is missing from this folder. Download it again using the existing queue entry."
+                            : existing.sameFile
+                              ? "This file is already in the queue."
+                              : "A different download uses this save path. Choose another folder to add this file."}
+                        </FieldDescription>
+                      )}
                     </Field>
                   </>
                 )}
@@ -290,11 +332,9 @@ export function AddLinkDialog({
                 >
                   {adding
                     ? file
-                      ? "Adding download…"
+                      ? "Preparing download…"
                       : "Checking link…"
-                    : file
-                      ? "Add to queue"
-                      : "Check link"}
+                    : submitLabel}
                 </Button>
               </DialogFooter>
             </form>

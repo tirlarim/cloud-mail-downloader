@@ -227,6 +227,19 @@ export default function App() {
   function selectDownload(id: string) {
     setSelectedId((current) => (current === id ? null : id))
   }
+  function showDownload(id: string) {
+    setFilter("all")
+    setSelectedId(id)
+  }
+  function requestDownloadAction(
+    id: string,
+    action: Exclude<DownloadAction, "remove">
+  ) {
+    return api(`/downloads/${id}/actions`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    })
+  }
   async function updateDownload(id: string, action: DownloadAction) {
     setActionError(null)
     try {
@@ -239,10 +252,7 @@ export default function App() {
           return next
         })
       } else {
-        await api(`/downloads/${id}/actions`, {
-          method: "POST",
-          body: JSON.stringify({ action }),
-        })
+        await requestDownloadAction(id, action)
       }
       await refresh()
     } catch (error) {
@@ -266,6 +276,11 @@ export default function App() {
     })
     await refresh()
     setFilter("all")
+  }
+  async function redownloadFromAdd(id: string) {
+    await requestDownloadAction(id, "redownload")
+    showDownload(id)
+    await refresh()
   }
   async function saveComment() {
     if (!selected) return
@@ -316,7 +331,10 @@ export default function App() {
           <h1 className="text-2xl font-semibold tracking-tight">Downloads</h1>
           <AddLinkDialog
             defaultDirectory={settings?.defaultDirectory ?? null}
+            downloads={downloads}
             onAdd={addDownload}
+            onRedownload={redownloadFromAdd}
+            onShowDownload={showDownload}
           />
         </div>
 
