@@ -44,7 +44,7 @@ Open **Settings** using the gear icon. Choose a default download folder to use i
 
 **Maximum active tasks** includes transfers, verification, and repair. Choose **Unlimited** to remove the app's task limit. If you lower the limit, active tasks continue and new tasks wait for a slot. **Max connections per file** applies to new downloads. Small files can use a single connection. Use **Appearance** to choose the system, light, or dark theme. The app also remembers the period you select on the speed chart.
 
-Use **Reset** to restore one field or **Reset all** to restore the defaults in the dialog. Click **Save settings** to apply changes or **Cancel** to discard them.
+Use **Reset** to restore one field or **Reset all** to restore the defaults in the dialog. Click **Save settings** to apply changes and keep the dialog open. Click **Close** to exit after saving, or **Cancel** to discard pending changes.
 
 ## Stop and restart
 

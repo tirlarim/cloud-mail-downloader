@@ -209,7 +209,9 @@ export function SettingsDialog({
   const [previousLimit, setPreviousLimit] = useState<number>(defaults.maxActive)
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveResult, setSaveResult] = useState<
+    { kind: "saved" } | { kind: "error"; message: string } | null
+  >(null)
   const browserTheme = theme === "dark" || theme === "light" ? theme : "system"
   const saved = {
     ...(settings ?? defaults),
@@ -224,7 +226,7 @@ export function SettingsDialog({
 
   function edit(changes: Partial<EditableSettings>) {
     setDraft((current) => ({ ...current, ...changes }))
-    setSaveError(null)
+    setSaveResult(null)
   }
 
   function resetAll() {
@@ -255,20 +257,19 @@ export function SettingsDialog({
   }, [choosingFolder])
 
   async function save() {
-    if (!settings || saving) return
-    if (!dirty) {
-      setOpen(false)
-      return
-    }
+    if (!settings || !dirty || saving) return
     setSaving(true)
-    setSaveError(null)
+    setSaveResult(null)
     try {
       await onSave(update)
-      setOpen(false)
+      setDraft({})
+      setSaveResult({ kind: "saved" })
     } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : "Could not save settings."
-      )
+      setSaveResult({
+        kind: "error",
+        message:
+          error instanceof Error ? error.message : "Could not save settings.",
+      })
     } finally {
       setSaving(false)
     }
@@ -288,7 +289,7 @@ export function SettingsDialog({
           setDraft({})
           setTab("downloads")
           setPreviousLimit(defaults.maxActive)
-          setSaveError(null)
+          setSaveResult(null)
         }
         setOpen(next)
       }}
@@ -491,9 +492,9 @@ export function SettingsDialog({
                     </Field>
                   </TabsContent>
                 </Tabs>
-                {saveError && (
+                {saveResult?.kind === "error" && (
                   <FieldError className="border-t px-4 py-2">
-                    {saveError}
+                    {saveResult.message}
                   </FieldError>
                 )}
                 <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -515,7 +516,9 @@ export function SettingsDialog({
                       role="status"
                       className="text-xs text-muted-foreground"
                     >
-                      {dirty && "Unsaved changes"}
+                      {dirty
+                        ? "Unsaved changes"
+                        : saveResult?.kind === "saved" && "Settings saved"}
                     </span>
                   </div>
                   <div className="flex justify-end gap-2">
@@ -528,11 +531,11 @@ export function SettingsDialog({
                         />
                       }
                     >
-                      Cancel
+                      {dirty ? "Cancel" : "Close"}
                     </DialogClose>
                     <Button
                       type="button"
-                      disabled={saving}
+                      disabled={saving || !dirty}
                       onClick={() => void save()}
                     >
                       {saving ? "Saving…" : "Save settings"}
