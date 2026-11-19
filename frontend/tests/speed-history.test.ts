@@ -1,6 +1,13 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { SpeedHistory, type SpeedSnapshot } from "../src/lib/speed-history.ts"
+import { chartViewEnd } from "../src/lib/chart-motion.ts"
+import {
+  SpeedHistory,
+  chartPlaybackDelayMs,
+  liveSampleIntervalMs,
+  speedPeriods,
+  type SpeedSnapshot,
+} from "../src/lib/speed-history.ts"
 
 const origin = Math.floor(performance.timeOrigin)
 function snapshot(overrides: Partial<SpeedSnapshot> = {}): SpeedSnapshot {
@@ -61,6 +68,51 @@ test("weighted averages clip both window edges and exclude missing measurements"
   )
   const view = history.window("1m")
   assert.equal(view.average, 1300)
+})
+
+test("incremental updates keep a sample behind the animated left edge", () => {
+  const history = new SpeedHistory()
+  const duration = speedPeriods["1m"].seconds * 1000
+  const interval = liveSampleIntervalMs
+  const firstTime = origin - interval
+  const initialEnd = origin + duration
+  const point = (time: number) => ({
+    start: time - interval,
+    time,
+    bytesPerSecond: time === firstTime ? 3000 : 1000,
+  })
+  history.ingestSnapshot(
+    "1m",
+    snapshot({
+      origin: firstTime - interval,
+      end: initialEnd,
+      cursor: initialEnd - interval,
+      points: Array.from({ length: duration / interval + 2 }, (_, index) =>
+        point(firstTime + index * interval)
+      ),
+    })
+  )
+
+  let playbackEnd = -Infinity
+  for (let update = 1; update <= 8; update++) {
+    const end = initialEnd + update * interval
+    history.ingestSnapshot(
+      "1m",
+      snapshot({
+        origin: firstTime - interval,
+        end,
+        cursor: end - interval,
+        points: [point(end - interval), point(end)],
+      })
+    )
+    const view = history.window("1m")
+    playbackEnd = chartViewEnd(playbackEnd, view.end + 100, view.end)
+    const first = view.samples[0].time
+    assert.ok(first < playbackEnd - duration)
+    assert.ok(first >= view.end - duration - chartPlaybackDelayMs - interval)
+    assert.equal(view.average, 1000)
+    assert.equal(view.peak, 1000)
+  }
 })
 
 test("server restart clears older history and idle snapshots do not notify repeatedly", () => {

@@ -5,6 +5,8 @@ import { type SpeedHistory, speedPeriods } from "@/lib/speed-history"
 import { useSpeedChart, useChartMotion } from "@/hooks/use-speed-chart"
 import { speedPaths } from "@/lib/speed-plot"
 
+const plotInset = 3
+
 export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
   history,
   fileName,
@@ -20,10 +22,11 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
   const plot = useRef<SVGSVGElement>(null)
   const [width, setWidth] = useState(160)
   const trace = useRef<SVGGElement>(null)
-  const { samples, peak, end } = useSpeedChart(history, "1m", width - 6, 22)
+  const plotWidth = Math.max(0, width - 2 * plotInset)
+  const { samples, peak, end } = useSpeedChart(history, "1m", plotWidth, 22)
   const duration = speedPeriods["1m"].seconds * 1000
   const xAt = (time: number) =>
-    width - 3 + ((time - end) * (width - 6)) / duration
+    plotInset + ((time - end + duration) * plotWidth) / duration
   const yAt = (rate: number) => 25 - (rate * 22) / Math.max(peak, 1)
   const paths = speedPaths(samples, xAt, yAt, 25)
   const hasHistory = peak > 0 && paths.line !== ""
@@ -31,7 +34,7 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
     trace,
     end,
     duration,
-    width - 6,
+    plotWidth,
     connected && speed !== null && hasHistory
   )
 
@@ -62,7 +65,11 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
         >
           <defs>
             <clipPath id={`${id}-clip`}>
-              <rect width={width} height="28" />
+              <rect
+                x={plotInset}
+                width={Math.max(0, width - plotInset)}
+                height="28"
+              />
             </clipPath>
             <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="var(--primary)" stopOpacity="0.15" />

@@ -1,7 +1,4 @@
-import { liveSampleIntervalMs } from "./speed-history.ts"
-
-// Allow one history request and one server sample to arrive before revealing it.
-export const chartPlaybackDelayMs = liveSampleIntervalMs * 2
+import { chartPlaybackDelayMs } from "./speed-history.ts"
 
 export function chartViewEnd(previous: number, now: number, latest: number) {
   return Math.min(latest, Math.max(previous, now - chartPlaybackDelayMs))

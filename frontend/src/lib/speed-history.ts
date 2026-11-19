@@ -33,6 +33,8 @@ export type SpeedView = {
   origin?: number
 }
 export const liveSampleIntervalMs = 500
+// Allow one history request and one server sample to arrive before revealing it.
+export const chartPlaybackDelayMs = liveSampleIntervalMs * 2
 const periods = Object.keys(speedPeriods) as SpeedPeriod[]
 
 export class SpeedHistory {
@@ -102,8 +104,12 @@ export class SpeedHistory {
     const ordered = [...map.values()].sort((a, b) => a.time - b.time)
     if (!ordered.length)
       ordered.push({ time: performance.now(), bytesPerSecond: null, peak: 0 })
-    const start = ordered.at(-1)!.time - speedPeriods[period].seconds * 1000
-    while (ordered.length > 2 && ordered[1].time < start) ordered.shift()
+    // Keep a sample before the left edge of the delayed viewport for the curve.
+    const plotStart =
+      ordered.at(-1)!.time -
+      speedPeriods[period].seconds * 1000 -
+      chartPlaybackDelayMs
+    while (ordered.length > 2 && ordered[1].time < plotStart) ordered.shift()
     const peak = Math.max(
       0,
       ...ordered.map((p) => p.maxBytesPerSecond ?? p.bytesPerSecond ?? 0)
@@ -121,6 +127,11 @@ export class SpeedHistory {
     const start = end - speedPeriods[period].seconds * 1000
     const samples = this.series[period]
     const first = Math.max(0, samples.findIndex((p) => p.time >= start) - 1)
+    const plotStart = start - chartPlaybackDelayMs
+    const plotFirst = Math.max(
+      0,
+      samples.findIndex((p) => p.time >= plotStart) - 1
+    )
     const visible = samples
       .slice(first)
       .filter((p) => (p.start ?? p.time) <= end)
@@ -141,7 +152,7 @@ export class SpeedHistory {
       observedMs += elapsed
     }
     return {
-      samples: visible,
+      samples: samples.slice(plotFirst, first).concat(visible),
       average: observedMs > 0 ? weightedTotal / observedMs : null,
       peak: Math.max(
         0,
