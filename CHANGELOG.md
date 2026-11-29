@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Check for and install signed macOS updates from GitHub Releases through the application menu.
+
 ## 0.1.1
 
 - Set a default download folder, adjust transfer limits, and save appearance and speed chart preferences.
