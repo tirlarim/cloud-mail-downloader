@@ -18,6 +18,7 @@
 - Verify downloads automatically and attempt to repair files that fail verification.
 - Set a default download folder and transfer limits, and track speed live.
 - Reveal downloaded files in Finder and download missing files again.
+- Use the web interface in English or Russian, or follow the browser language.
 
 ## Install
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0
+
+- Use the download interface in English or Russian. Choose a language in Settings or follow the browser language.
+- Download the latest installer for each macOS architecture from a stable direct link.
+
 ## 0.1.2
 
 - Check for and install signed macOS updates from GitHub Releases through the application menu.

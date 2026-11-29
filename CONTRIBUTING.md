@@ -60,13 +60,13 @@ Before the first Sparkle release, create the signing key in the macOS Keychain. 
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 python3 packaging/macos/build.py --generate-sparkle-key
 python3 packaging/macos/build.py
-python3 packaging/macos/verify.py --arch arm64 "output/releases/v0.1.2/arm64/Cloud Mail Downloader.app"
-python3 packaging/macos/verify.py --arch x86_64 "output/releases/v0.1.2/x86_64/Cloud Mail Downloader.app"
+python3 packaging/macos/verify.py --arch arm64 "output/releases/v1.0.0/arm64/Cloud Mail Downloader.app"
+python3 packaging/macos/verify.py --arch x86_64 "output/releases/v1.0.0/x86_64/Cloud Mail Downloader.app"
 ```
 
 Builds run locally. The packaged app uses an available loopback port if port 3040 is in use.
 
-The two DMGs, their signed `appcast-arm64.xml` and `appcast-x86_64.xml` feeds, and local `SHA256SUMS.txt` are written to the version directory under `output/releases/`. The launcher, backend and aria2 in each app contain only that package's architecture. Pass `--arch arm64` or `--arch x86_64` to package just one architecture. Intel smoke tests on an Apple Silicon build host require Rosetta. See [bundled components](packaging/macos/THIRD_PARTY.md).
+The two DMGs, their signed `appcast-arm64.xml` and `appcast-x86_64.xml` feeds, and local `SHA256SUMS.txt` are written to the version directory under `output/releases/`. The DMGs use the same filenames in each release, `Cloud-Mail-Downloader-macOS-arm64.dmg` and `Cloud-Mail-Downloader-macOS-x86_64.dmg`, so the GitHub `/releases/latest/download/` links continue to work for both architectures. The launcher, backend and aria2 in each app contain only that package's architecture. Pass `--arch arm64` or `--arch x86_64` to package just one architecture. Intel smoke tests on an Apple Silicon build host require Rosetta. See [bundled components](packaging/macos/THIRD_PARTY.md).
 
 To split an already verified universal release without rebuilding its executables, use `python3 packaging/macos/build.py --from-universal-app /path/to/Cloud\ Mail\ Downloader.app`. The split apps retain the original source commit and version, and are signed and verified separately.
 

@@ -1,6 +1,6 @@
 {
   "name": "cloud-mail-downloader",
-  "version": "0.1.2",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "setup": "npm --prefix frontend ci",

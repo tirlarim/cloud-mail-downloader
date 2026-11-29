@@ -109,6 +109,10 @@ def validate_binary(path, architectures):
         raise RuntimeError(f'Builder home path leaked into {path.name}')
 
 
+def disk_image_name(architecture):
+    return f'Cloud-Mail-Downloader-macOS-{architecture}.dmg'
+
+
 def package_architecture(source_app, architecture, output, sparkle):
     source_info = plistlib.loads((source_app / 'Contents/Info.plist').read_bytes())
     if source_info['CFBundleShortVersionString'] != VERSION:
@@ -151,7 +155,7 @@ def package_architecture(source_app, architecture, output, sparkle):
     label = 'Apple Silicon (arm64)' if architecture == 'arm64' else 'Intel (x86_64)'
     instructions = (SOURCES / 'Read Me.txt').read_text().replace('{{ARCHITECTURE}}', label)
     (staging / 'Read Me.txt').write_text(instructions)
-    image_name = f'Cloud-Mail-Downloader-{VERSION}-macOS-{architecture}.dmg'
+    image_name = disk_image_name(architecture)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         assets = Path(temporary)
         image = assets / image_name
@@ -291,7 +295,7 @@ def main():
 def write_checksums(output):
     lines = []
     for architecture in sorted(TARGETS):
-        image = output / ('Cloud-Mail-Downloader-' + VERSION + '-macOS-' + architecture + '.dmg')
+        image = output / disk_image_name(architecture)
         if image.is_file():
             lines.append(hashlib.sha256(image.read_bytes()).hexdigest() + '  ' + image.name + '\n')
     (output / 'SHA256SUMS.txt').write_text(''.join(lines))
