@@ -19,7 +19,7 @@ Download files from public Mail.ru Cloud links on macOS. Add a link in your brow
 
 Both downloads require macOS 12.7 or newer and include everything needed; no terminal commands or separate tools are required.
 
-This first release is not notarized by Apple. If macOS blocks it, first try opening the app, then use **System Settings → Privacy & Security → Open Anyway**. See [Apple's instructions](https://support.apple.com/en-us/102445).
+If macOS blocks this build, first try opening the app, then use **System Settings → Privacy & Security → Open Anyway**. See [Apple's instructions for apps without notarization](https://support.apple.com/en-us/102445).
 
 Windows and Linux packages are not available in this release. To build from source, see [Development](CONTRIBUTING.md).
 

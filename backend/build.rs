@@ -6,7 +6,8 @@ fn main() {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_else(|| "dev".into());
-    println!("cargo:rustc-env=CLOUDMAIL_VERSION=0.1.0 ({revision})");
+    let version = env!("CARGO_PKG_VERSION");
+    println!("cargo:rustc-env=CLOUDMAIL_VERSION={version} ({revision})");
     if let Some(git_dir) = std::process::Command::new("git")
         .args(["rev-parse", "--absolute-git-dir"])
         .output()

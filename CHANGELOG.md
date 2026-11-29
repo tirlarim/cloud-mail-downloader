@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- Set a default download folder, adjust transfer limits, and save appearance and speed chart preferences.
+- Find downloaded files in Finder and download missing files again from the queue or the add-link dialog.
+- View smoother live speed charts and retain the idle chart when reloading the page.
+- Include the PolyForm Noncommercial License 1.0.0 and copyright notice in both macOS packages.
+
 ## 0.1.0
 
 - First packaged macOS release, with separate downloads for Apple Silicon (arm64) and Intel (x86_64), targeting macOS 12.7 or newer.

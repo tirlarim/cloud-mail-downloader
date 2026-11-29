@@ -57,17 +57,17 @@ The release scripts build separate arm64 and x86_64 apps with the interface, bac
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 python3 packaging/macos/build.py
-python3 packaging/macos/verify.py --arch arm64 "output/releases/v0.1.0/arm64/Cloud Mail Downloader.app"
-python3 packaging/macos/verify.py --arch x86_64 "output/releases/v0.1.0/x86_64/Cloud Mail Downloader.app"
+python3 packaging/macos/verify.py --arch arm64 "output/releases/v0.1.1/arm64/Cloud Mail Downloader.app"
+python3 packaging/macos/verify.py --arch x86_64 "output/releases/v0.1.1/x86_64/Cloud Mail Downloader.app"
 ```
 
 Builds run locally. The packaged app uses an available loopback port if port 3040 is in use.
 
-The two DMGs and `SHA256SUMS.txt` are written to `output/releases/v0.1.0/`. All three executables in each app contain only that package's architecture. Pass `--arch arm64` or `--arch x86_64` to package just one architecture. Intel smoke tests on an Apple Silicon build host require Rosetta. Each package contains the complete aria2 source archive, its build recipe and third-party license notices. See [bundled components](packaging/macos/THIRD_PARTY.md).
+The two DMGs and `SHA256SUMS.txt` are written to the version directory under `output/releases/`. All three executables in each app contain only that package's architecture. Pass `--arch arm64` or `--arch x86_64` to package just one architecture. Intel smoke tests on an Apple Silicon build host require Rosetta. Each package contains the project license and notice, the complete aria2 source archive, its build recipe and third-party license notices. See [bundled components](packaging/macos/THIRD_PARTY.md).
 
 To split an already verified universal release without rebuilding its executables, use `python3 packaging/macos/build.py --from-universal-app /path/to/Cloud\ Mail\ Downloader.app`. The split apps retain the original source commit and version, and are signed and verified separately.
 
-The first package uses an ad hoc signature and is not notarized. Verify both CPU architectures and the mounted disk image before attaching it to a GitHub Release. Do not publish a package built with uncommitted changes.
+The release scripts use ad hoc signing. Verify the app and the mounted disk image for both architectures before attaching the DMGs to a GitHub Release.
 
 ## Component documentation
 
