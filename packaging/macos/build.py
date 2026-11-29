@@ -9,12 +9,17 @@ import plistlib
 import re
 import shutil
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = Path(__file__).resolve().parent
 BUILD = ROOT / 'output/release-build'
 VERSION = re.search(r'^version = "([^"]+)"', (ROOT / 'backend/Cargo.toml').read_text(), re.MULTILINE).group(1)
 TARGETS = {'arm64': 'aarch64-apple-darwin', 'x86_64': 'x86_64-apple-darwin'}
+RELEASES_URL = 'https://github.com/tirlarim/cloud-mail-downloader/releases'
+SPARKLE_VERSION = '2.10.1'
+SPARKLE_SHA256 = '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27'
+SPARKLE_ACCOUNT = 'cloud-mail-downloader'
 
 
 def run(*args, **kwargs):
@@ -23,6 +28,42 @@ def run(*args, **kwargs):
 
 def capture(*args, **kwargs):
     return run(*args, capture_output=True, text=True, **kwargs).stdout.strip()
+
+
+def prepare_sparkle():
+    directory = BUILD / ('sparkle-' + SPARKLE_VERSION)
+    if directory.is_dir():
+        return directory
+    name = f'Sparkle-{SPARKLE_VERSION}.tar.xz'
+    with tempfile.TemporaryDirectory(dir=BUILD) as temporary:
+        staging = Path(temporary)
+        archive = staging / name
+        run('curl', '--fail', '--location', '--silent', '--show-error',
+            f'https://github.com/sparkle-project/Sparkle/releases/download/{SPARKLE_VERSION}/{name}',
+            '-o', archive)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != SPARKLE_SHA256:
+            raise RuntimeError('Sparkle archive checksum does not match.')
+        distribution = staging / 'distribution'
+        distribution.mkdir()
+        run('tar', '-xf', archive, '-C', distribution, 'Sparkle.framework', 'bin', 'LICENSE')
+        distribution.rename(directory)
+    return directory
+
+
+def sparkle_public_key(sparkle):
+    try:
+        return capture(sparkle / 'bin/generate_keys', '--account', SPARKLE_ACCOUNT, '-p')
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError('Cannot read the Sparkle signing key. Restore it or run '
+                           'python3 packaging/macos/build.py --generate-sparkle-key for the first release.') from error
+
+
+def write_appcast(sparkle, staging, name):
+    run(sparkle / 'bin/generate_appcast', '--account', SPARKLE_ACCOUNT,
+        '--download-url-prefix', f'{RELEASES_URL}/download/v{VERSION}/',
+        '--maximum-deltas', '0', '-o', name, staging, cwd=staging)
+    if not (staging / name).is_file():
+        raise RuntimeError(f'Sparkle did not generate {name}.')
 
 
 def notices(destination):
@@ -68,17 +109,20 @@ def validate_binary(path, architectures):
         raise RuntimeError(f'Builder home path leaked into {path.name}')
 
 
-def package_architecture(source_app, architecture, output):
+def package_architecture(source_app, architecture, output, sparkle):
     source_info = plistlib.loads((source_app / 'Contents/Info.plist').read_bytes())
     if source_info['CFBundleShortVersionString'] != VERSION:
         raise RuntimeError('The source app version does not match the release version.')
     run('codesign', '--verify', '--deep', '--strict', source_app)
     directory = output / architecture
     directory.mkdir(parents=True, exist_ok=True)
+    appcast = f'appcast-{architecture}.xml'
+    if sparkle is None and (output / appcast).exists():
+        raise RuntimeError(f'Cannot replace an update-enabled release with an app that lacks Sparkle ({appcast}).')
     app = directory / source_app.name
     if app.exists():
         shutil.rmtree(app)
-    shutil.copytree(source_app, app)
+    shutil.copytree(source_app, app, symlinks=True)
     licenses = app / 'Contents/Resources/Licenses'
     licenses.mkdir(exist_ok=True)
     shutil.copy2(ROOT / 'LICENSE', licenses / 'project-LICENSE')
@@ -92,6 +136,8 @@ def package_architecture(source_app, architecture, output):
         validate_binary(app / name, [architecture])
         run('codesign', '--force', '--sign', '-', app / name)
     source_info['CloudMailArchitecture'] = architecture
+    if sparkle is not None:
+        source_info['SUFeedURL'] = f'{RELEASES_URL}/latest/download/{appcast}'
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(source_info))
     run('codesign', '--force', '--sign', '-', app)
     run('codesign', '--verify', '--deep', '--strict', app)
@@ -105,21 +151,34 @@ def package_architecture(source_app, architecture, output):
     label = 'Apple Silicon (arm64)' if architecture == 'arm64' else 'Intel (x86_64)'
     instructions = (SOURCES / 'Read Me.txt').read_text().replace('{{ARCHITECTURE}}', label)
     (staging / 'Read Me.txt').write_text(instructions)
-    image = output / ('Cloud-Mail-Downloader-' + VERSION + '-macOS-' + architecture + '.dmg')
-    if image.exists():
-        image.unlink()
-    run('hdiutil', 'create', '-volname', 'Cloud Mail Downloader', '-srcfolder', staging,
-        '-format', 'UDZO', '-fs', 'HFS+', image)
-    run('hdiutil', 'verify', image)
-    print(image)
-    return image
+    image_name = f'Cloud-Mail-Downloader-{VERSION}-macOS-{architecture}.dmg'
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        assets = Path(temporary)
+        image = assets / image_name
+        run('hdiutil', 'create', '-volname', 'Cloud Mail Downloader', '-srcfolder', staging,
+            '-format', 'UDZO', '-fs', 'HFS+', image)
+        run('hdiutil', 'verify', image)
+        if sparkle is not None:
+            write_appcast(sparkle, assets, appcast)
+        image.replace(output / image_name)
+        print(output / image_name)
+        if sparkle is not None:
+            (assets / appcast).replace(output / appcast)
+            print(output / appcast)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--arch', choices=['all', *TARGETS], default='all', help='Architecture to package (default: both)')
-    parser.add_argument('--from-universal-app', type=Path, help='Split an existing signed universal app without rebuilding its executables')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--from-universal-app', type=Path, help='Split an existing signed universal app without rebuilding its executables')
+    mode.add_argument('--generate-sparkle-key', action='store_true', help='Set up the Sparkle update signing key in the macOS Keychain')
     args = parser.parse_args()
+    if args.generate_sparkle_key:
+        BUILD.mkdir(parents=True, exist_ok=True)
+        sparkle = prepare_sparkle()
+        run(sparkle / 'bin/generate_keys', '--account', SPARKLE_ACCOUNT)
+        return
     if capture('git', 'status', '--porcelain', cwd=ROOT):
         raise RuntimeError('Commit source changes before building a release package.')
     output = ROOT / 'output/releases' / ('v' + VERSION)
@@ -127,10 +186,17 @@ def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     architectures = list(TARGETS) if args.arch == 'all' else [args.arch]
     if args.from_universal_app:
+        app = args.from_universal_app.resolve()
+        key = plistlib.loads((app / 'Contents/Info.plist').read_bytes()).get('SUPublicEDKey')
+        sparkle = prepare_sparkle() if key else None
+        if sparkle is not None and key != sparkle_public_key(sparkle):
+            raise RuntimeError('The Sparkle signing key does not match the key in the source app.')
         for architecture in architectures:
-            package_architecture(args.from_universal_app.resolve(), architecture, output)
+            package_architecture(app, architecture, output, sparkle)
         write_checksums(output)
         return
+    sparkle = prepare_sparkle()
+    public_key = sparkle_public_key(sparkle)
     sdk = capture('xcrun', '--sdk', 'macosx', '--show-sdk-path')
     environment = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='12.7', CARGO_TARGET_DIR=str(BUILD / 'cargo'))
     environment['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join([
@@ -149,7 +215,8 @@ def main():
         run('xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library', '-O', '-warnings-as-errors', '-sdk', sdk,
             '-target', arch + '-apple-macos12.7', '-file-prefix-map', str(ROOT) + '=.',
             '-file-prefix-map', str(Path.home()) + '=/build-home',
-            SOURCES / 'Launcher.swift', '-o', BUILD / ('launcher-' + arch))
+            '-F', sparkle, '-framework', 'Sparkle', '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
+            SOURCES / 'Launcher.swift', SOURCES / 'Updater.swift', '-o', BUILD / ('launcher-' + arch))
 
     app = BUILD / 'universal/Cloud Mail Downloader.app'
     if app.exists():
@@ -163,6 +230,7 @@ def main():
     run('xcrun', 'lipo', '-create', *[BUILD / 'cargo' / target / 'release/cloud-mail-downloader' for target in TARGETS.values()], '-output', helpers / 'cloud-mail-downloader')
     shutil.copy2(BUILD / 'aria2/aria2c', helpers / 'aria2c')
     shutil.copytree(ROOT / 'frontend/dist', resources / 'web')
+    run('ditto', sparkle / 'Sparkle.framework', app / 'Contents/Frameworks/Sparkle.framework')
     iconset = BUILD / 'CloudMail.iconset'
     if iconset.exists():
         shutil.rmtree(iconset)
@@ -185,6 +253,10 @@ def main():
         'NSHighResolutionCapable': True,
         'LSApplicationCategoryType': 'public.app-category.utilities',
         'CloudMailSourceCommit': commit,
+        'SUPublicEDKey': public_key,
+        'SUVerifyUpdateBeforeExtraction': True,
+        'SURequireSignedFeed': True,
+        'SUEnableAutomaticChecks': False,
         'NSDownloadsFolderUsageDescription': 'Save downloads in the folder you choose.',
         'NSDocumentsFolderUsageDescription': 'Save downloads in the folder you choose.',
         'NSRemovableVolumesUsageDescription': 'Save downloads on the disk you choose.',
@@ -197,6 +269,7 @@ def main():
     source = BUILD / 'aria2/aria2-1.37.0'
     shutil.copy2(ROOT / 'LICENSE', licenses / 'project-LICENSE')
     shutil.copy2(ROOT / 'NOTICE', licenses / 'project-NOTICE')
+    shutil.copy2(sparkle / 'LICENSE', licenses / 'Sparkle-LICENSE')
     shutil.copy2(source / 'COPYING', licenses / 'aria2-COPYING')
     shutil.copy2(source / 'deps/wslay/COPYING', licenses / 'wslay-COPYING')
     shutil.copy2(BUILD / 'aria2/aria2-1.37.0.tar.xz', third_party / 'aria2-1.37.0.tar.xz')
@@ -211,7 +284,7 @@ def main():
     run('codesign', '--force', '--sign', '-', app)
     run('codesign', '--verify', '--deep', '--strict', app)
     for architecture in architectures:
-        package_architecture(app, architecture, output)
+        package_architecture(app, architecture, output, sparkle)
     write_checksums(output)
 
 

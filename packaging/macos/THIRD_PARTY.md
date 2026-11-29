@@ -7,3 +7,7 @@ The included `build-aria2.sh` is the build recipe from `packaging/macos/` in the
 The bundled wslay sources and their MIT license are in the aria2 source archive. aria2 and wslay licenses are also available in the application's Resources/Licenses directory. Notices for the Rust and JavaScript dependencies are in Resources/THIRD-PARTY-NOTICES.txt.
 
 Official aria2 source: https://github.com/aria2/aria2/releases/tag/release-1.37.0
+
+The application also includes the Sparkle 2 framework for macOS software updates. Its license and third-party notices are bundled in Resources/Licenses/Sparkle-LICENSE.
+
+Official Sparkle releases: https://github.com/sparkle-project/Sparkle/releases

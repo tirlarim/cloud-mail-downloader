@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import Sparkle
 
 enum LauncherError: LocalizedError {
     case failed(String)
@@ -160,12 +161,13 @@ final class DownloadManager: @unchecked Sendable {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let manager = DownloadManager()
     private let status = NSTextField(wrappingLabelWithString: "Starting your download manager…")
     private let openButton = NSButton(title: "Open Downloads", target: nil, action: nil)
     private var window: NSWindow?
     private var quitting = false
+    private var updater: SPUUpdater?
     private let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Cloud Mail Downloader/Web", isDirectory: true)
     private let logs = FileManager.default.homeDirectoryForCurrentUser
@@ -178,10 +180,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let applicationMenu = NSMenu()
         applicationItem.submenu = applicationMenu
         applicationMenu.addItem(withTitle: "Open Downloads", action: #selector(openDownloads), keyEquivalent: "o").target = self
+        applicationMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         applicationMenu.addItem(withTitle: "Show Logs", action: #selector(showLogs), keyEquivalent: "").target = self
         applicationMenu.addItem(.separator())
         applicationMenu.addItem(withTitle: "Quit Cloud Mail Downloader", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         NSApplication.shared.mainMenu = menu
+
+        let bundle = Bundle.main
+        if bundle.object(forInfoDictionaryKey: "SUFeedURL") != nil {
+            let driver = UpdateUserDriver(hostBundle: bundle, delegate: nil)
+            let updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: driver, delegate: nil)
+            do {
+                try updater.start()
+                self.updater = updater
+            } catch {
+                NSLog("Could not start Sparkle: %@", error.localizedDescription)
+            }
+        }
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 430, height: 170),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -253,6 +268,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showLogs() { NSWorkspace.shared.open(logs) }
+
+    @objc private func checkForUpdates() {
+        guard !quitting, let updater, updater.canCheckForUpdates else { return }
+        updater.checkForUpdates()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(checkForUpdates) {
+            return !quitting && updater?.canCheckForUpdates == true
+        }
+        return true
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window?.makeKeyAndOrderFront(nil)

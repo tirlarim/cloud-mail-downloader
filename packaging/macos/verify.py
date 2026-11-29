@@ -14,6 +14,8 @@ import tempfile
 import time
 import urllib.request
 
+from build import RELEASES_URL
+
 
 def run(*args, **kwargs):
     return subprocess.run([str(arg) for arg in args], check=True, **kwargs)
@@ -32,6 +34,14 @@ def verify(app, architecture):
     if info.get('CloudMailArchitecture') != architecture:
         raise RuntimeError('The app architecture does not match the selected package')
     run('codesign', '--verify', '--deep', '--strict', app)
+    if 'SUPublicEDKey' in info:
+        if info.get('SUFeedURL') != f'{RELEASES_URL}/latest/download/appcast-{architecture}.xml':
+            raise RuntimeError('The Sparkle feed does not match the selected architecture')
+        if not info.get('SURequireSignedFeed') or not info.get('SUVerifyUpdateBeforeExtraction'):
+            raise RuntimeError('The Sparkle feed and updates must require signatures')
+        framework = app / 'Contents/Frameworks/Sparkle.framework'
+        if not (framework / 'Versions/Current').is_symlink() or not (framework / 'Sparkle').is_file():
+            raise RuntimeError('The Sparkle framework is incomplete')
     for name in ['Contents/MacOS/' + info['CFBundleExecutable'], 'Contents/Helpers/cloud-mail-downloader', 'Contents/Helpers/aria2c']:
         binary = app / name
         architectures = run('xcrun', 'lipo', '-archs', binary, capture_output=True, text=True).stdout.split()
