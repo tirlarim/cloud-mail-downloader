@@ -69,4 +69,4 @@ The packaged app stores its queue, notes and recovery backups in `~/Library/Appl
 
 ## License
 
-The project source is licensed under the [Beerware License](LICENSE). Bundled third-party components retain their own licenses; see [included components](packaging/macos/THIRD_PARTY.md).
+The project source is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). See the project’s [copyright notice](NOTICE). The [bundled third-party components](packaging/macos/THIRD_PARTY.md) have their own licenses.
