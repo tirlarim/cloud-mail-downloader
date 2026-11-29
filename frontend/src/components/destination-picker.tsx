@@ -16,15 +16,18 @@ import {
 } from "@/components/ui/dialog"
 import { FieldError } from "@/components/ui/field"
 import { Separator } from "@/components/ui/separator"
+import { useLocalization } from "@/hooks/use-localization"
 import {
   destinationIssue,
   destinationService,
+  destinationVolumeName,
   type DestinationFolder,
   type DestinationVolume,
   type DownloadDestination,
   type FolderListing,
 } from "@/lib/destinations"
 import { formatSize, type RemoteFile } from "@/lib/downloads"
+import { describeError, localizeError, type MessageError } from "@/lib/i18n"
 
 type Location =
   | { kind: "loading" }
@@ -41,13 +44,14 @@ type DestinationPickerProps = {
 )
 
 export function DestinationPicker(props: DestinationPickerProps) {
+  const { locale, t } = useLocalization()
   const { file, initialFolderId, onCancel } = props
   const request = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const [navigation, setNavigation] = useState({ folderId: initialFolderId })
   const [location, setLocation] = useState<Location>({ kind: "loading" })
   const [checking, setChecking] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<MessageError | null>(null)
 
   const listing = location.kind === "folder" ? location.listing : null
   const issue =
@@ -106,14 +110,14 @@ export function DestinationPicker(props: DestinationPickerProps) {
       )
       if (id !== request.current) return
       if ("error" in result) {
-        setError(result.error)
+        setError({ detail: result.error, fallback: "folder.checkError" })
         return
       }
 
       props.onSelect(result.destination)
-    } catch {
+    } catch (error) {
       if (id === request.current)
-        setError("Could not check this folder. Try again.")
+        setError(describeError(error, "folder.checkError"))
     } finally {
       if (id === request.current) setChecking(false)
     }
@@ -123,28 +127,29 @@ export function DestinationPicker(props: DestinationPickerProps) {
     <>
       <DialogHeader>
         <DialogTitle ref={heading} tabIndex={-1}>
-          {file ? "Choose download folder" : "Choose default folder"}
+          {t(file ? "folder.downloadTitle" : "folder.defaultTitle")}
         </DialogTitle>
         <DialogDescription>
-          Folders on the download host
-          {file && ` · ${formatSize(file.totalBytes)} required`}
+          {t("folder.onHost")}
+          {file &&
+            ` · ${t("folder.required", { size: formatSize(file.totalBytes, locale) })}`}
         </DialogDescription>
       </DialogHeader>
 
       {location.kind === "loading" && (
         <p role="status" className="text-muted-foreground">
-          Loading folders…
+          {t("folder.loading")}
         </p>
       )}
       {location.kind === "error" && (
         <div className="grid justify-items-start gap-2">
-          <FieldError>Could not open this location.</FieldError>
+          <FieldError>{t("folder.openError")}</FieldError>
           <Button
             type="button"
             variant="outline"
             onClick={() => navigate(null)}
           >
-            Show volumes
+            {t("folder.showVolumes")}
           </Button>
         </div>
       )}
@@ -152,10 +157,10 @@ export function DestinationPicker(props: DestinationPickerProps) {
       {location.kind === "volumes" && (
         <section aria-labelledby="destination-volumes" className="grid gap-2">
           <h3 id="destination-volumes" className="font-medium">
-            Volumes
+            {t("folder.volumes")}
           </h3>
           {location.volumes.length === 0 && (
-            <p className="text-muted-foreground">No volumes available.</p>
+            <p className="text-muted-foreground">{t("folder.noVolumes")}</p>
           )}
           {location.volumes.map((volume) => (
             <Button
@@ -168,14 +173,22 @@ export function DestinationPicker(props: DestinationPickerProps) {
               <HardDriveIcon data-icon="inline-start" aria-hidden="true" />
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="flex flex-wrap items-center gap-1.5">
-                  <span>{volume.name}</span>
-                  <Badge variant="secondary">{volume.kind}</Badge>
+                  <span>{destinationVolumeName(volume, t)}</span>
+                  <Badge variant="secondary">
+                    {t(
+                      volume.kind === "Internal"
+                        ? "folder.internal"
+                        : "folder.external"
+                    )}
+                  </Badge>
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {formatSize(volume.availableBytes)} free
+                  {t("common.available", {
+                    size: formatSize(volume.availableBytes, locale),
+                  })}
                   {file &&
                     volume.availableBytes < file.totalBytes &&
-                    " · Not enough space"}
+                    ` · ${t("folder.notEnoughSpace")}`}
                 </span>
               </span>
               <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
@@ -185,7 +198,7 @@ export function DestinationPicker(props: DestinationPickerProps) {
       )}
 
       {listing && (
-        <section aria-label="Current folder" className="grid gap-2">
+        <section aria-label={t("folder.current")} className="grid gap-2">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <Button
               type="button"
@@ -195,20 +208,22 @@ export function DestinationPicker(props: DestinationPickerProps) {
               onClick={() => navigate(listing.folder.parentId)}
             >
               <ArrowUpIcon data-icon="inline-start" aria-hidden="true" />
-              {listing.folder.parentId ? "Parent folder" : "Volumes"}
+              {t(listing.folder.parentId ? "folder.parent" : "folder.volumes")}
             </Button>
             <span className="text-xs text-muted-foreground">
-              {formatSize(listing.volume.availableBytes)} free
+              {t("common.available", {
+                size: formatSize(listing.volume.availableBytes, locale),
+              })}
             </span>
           </div>
           <p className="font-mono text-xs wrap-anywhere">
             {listing.folder.path}
           </p>
-          {issue && <FieldError>{issue}</FieldError>}
-          {error && <FieldError>{error}</FieldError>}
+          {issue && <FieldError>{t(issue)}</FieldError>}
+          {error && <FieldError>{localizeError(error, t)}</FieldError>}
           <Separator />
           {listing.children.length === 0 && (
-            <p className="text-muted-foreground">No subfolders.</p>
+            <p className="text-muted-foreground">{t("folder.noChildren")}</p>
           )}
           {listing.children.map((folder) => (
             <Button
@@ -229,14 +244,14 @@ export function DestinationPicker(props: DestinationPickerProps) {
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button
           type="button"
           disabled={!listing || Boolean(issue) || checking}
           onClick={() => void selectFolder()}
         >
-          {checking ? "Checking folder…" : "Use this folder"}
+          {t(checking ? "folder.checking" : "folder.select")}
         </Button>
       </DialogFooter>
     </>

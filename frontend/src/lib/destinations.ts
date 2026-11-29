@@ -1,5 +1,6 @@
 import type { RemoteFile } from "@/lib/downloads"
 import { api } from "@/lib/api"
+import type { Translate } from "@/lib/i18n"
 
 export type DestinationFolder = {
   id: string
@@ -43,10 +44,15 @@ export function destinationIssue(
   volume: DestinationVolume,
   requiredBytes: number
 ) {
-  if (!folder.writable) return "This folder is read-only."
-  if (volume.availableBytes < requiredBytes)
-    return "Not enough space on this volume."
+  if (!folder.writable) return "folder.readOnly"
+  if (volume.availableBytes < requiredBytes) return "folder.insufficientSpace"
   return null
+}
+
+export function destinationVolumeName(volume: DestinationVolume, t: Translate) {
+  return volume.kind === "Internal" && volume.name === "Home"
+    ? t("folder.home")
+    : volume.name
 }
 
 export const destinationService: DestinationService = {

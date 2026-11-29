@@ -24,8 +24,10 @@ import {
   FieldTitle,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { useLocalization } from "@/hooks/use-localization"
 import {
   destinationService,
+  destinationVolumeName,
   type DownloadDestination,
 } from "@/lib/destinations"
 import {
@@ -34,6 +36,7 @@ import {
   type Download,
   type RemoteFile,
 } from "@/lib/downloads"
+import { describeError, localizeError, type MessageError } from "@/lib/i18n"
 
 export function AddLinkDialog({
   defaultDirectory,
@@ -48,30 +51,33 @@ export function AddLinkDialog({
   onRedownload: (id: string) => Promise<void>
   onShowDownload: (id: string) => void
 }) {
+  const { locale, t } = useLocalization()
   const input = useRef<HTMLInputElement>(null)
   const request = useRef(0)
   const folderButton = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [value, setValue] = useState("")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<MessageError | null>(null)
   const [file, setFile] = useState<RemoteFile | null>(null)
   const [destination, setDestination] = useState<DownloadDestination | null>(
     null
   )
-  const [destinationError, setDestinationError] = useState<string | null>(null)
+  const [destinationError, setDestinationError] = useState<MessageError | null>(
+    null
+  )
   const [adding, setAdding] = useState(false)
   const existing =
     file && destination
       ? queuedDestination(downloads, destination.savePath, file)
       : null
   const submitLabel = !file
-    ? "Check link"
+    ? t("add.checkLink")
     : !existing
-      ? "Add to queue"
+      ? t("add.queue")
       : existing.canRedownload
-        ? "Download again"
-        : "View existing download"
+        ? t("common.redownload")
+        : t("add.viewExisting")
 
   function changeValue(next: string) {
     setValue(next)
@@ -117,27 +123,22 @@ export function AddLinkDialog({
             )
             if (id !== request.current) return
             if ("error" in checked) {
-              setDestinationError(checked.error)
+              setDestinationError({
+                detail: checked.error,
+                fallback: "add.checkDefaultError",
+              })
             } else {
               setDestination(checked.destination)
             }
           } catch (error) {
             if (id !== request.current) return
-            setDestinationError(
-              error instanceof Error
-                ? error.message
-                : "Could not check the default folder."
-            )
+            setDestinationError(describeError(error, "add.checkDefaultError"))
           }
         }
         setFile(result)
       } catch (error) {
         if (id === request.current) {
-          setError(
-            error instanceof Error
-              ? error.message
-              : "Could not check this link."
-          )
+          setError(describeError(error, "add.checkLinkError"))
           input.current?.focus()
         }
       } finally {
@@ -165,7 +166,10 @@ export function AddLinkDialog({
         )
         if (id !== request.current) return
         if ("error" in result) {
-          setDestinationError(result.error)
+          setDestinationError({
+            detail: result.error,
+            fallback: "folder.checkError",
+          })
           return
         }
         await onAdd(file, result.destination)
@@ -173,11 +177,7 @@ export function AddLinkDialog({
       if (id === request.current) changeOpen(false)
     } catch (error) {
       if (id === request.current)
-        setDestinationError(
-          error instanceof Error
-            ? error.message
-            : "Could not queue this download."
-        )
+        setDestinationError(describeError(error, "add.queueError"))
     } finally {
       if (id === request.current) setAdding(false)
     }
@@ -197,7 +197,7 @@ export function AddLinkDialog({
     >
       <DialogTrigger render={<Button />}>
         <PlusIcon data-icon="inline-start" aria-hidden="true" />
-        Add link
+        {t("add.title")}
       </DialogTrigger>
       <DialogContent
         initialFocus={input}
@@ -218,10 +218,8 @@ export function AddLinkDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Add link</DialogTitle>
-              <DialogDescription>
-                Public link to a single file
-              </DialogDescription>
+              <DialogTitle>{t("add.title")}</DialogTitle>
+              <DialogDescription>{t("add.description")}</DialogDescription>
             </DialogHeader>
             <form
               noValidate
@@ -234,7 +232,7 @@ export function AddLinkDialog({
               <FieldGroup>
                 <Field data-invalid={Boolean(error)}>
                   <FieldLabel htmlFor="cloud-link">
-                    Mail.ru Cloud link
+                    {t("add.cloudLink")}
                   </FieldLabel>
                   <Input
                     id="cloud-link"
@@ -250,7 +248,9 @@ export function AddLinkDialog({
                     onChange={(event) => changeValue(event.target.value)}
                   />
                   {error && (
-                    <FieldError id="cloud-link-error">{error}</FieldError>
+                    <FieldError id="cloud-link-error">
+                      {localizeError(error, t)}
+                    </FieldError>
                   )}
                 </Field>
                 {file && (
@@ -265,12 +265,12 @@ export function AddLinkDialog({
                           {file.name}
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {formatSize(file.totalBytes)}
+                          {formatSize(file.totalBytes, locale)}
                         </div>
                       </div>
                     </div>
                     <Field data-invalid={Boolean(destinationError)}>
-                      <FieldTitle>Save to</FieldTitle>
+                      <FieldTitle>{t("add.saveTo")}</FieldTitle>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         {destination ? (
                           <div className="min-w-0 flex-1">
@@ -278,15 +278,19 @@ export function AddLinkDialog({
                               {destination.folder.path}
                             </p>
                             <FieldDescription>
-                              {destination.volume.name} ·{" "}
-                              {formatSize(destination.volume.availableBytes)}{" "}
-                              free
+                              {destinationVolumeName(destination.volume, t)} ·{" "}
+                              {t("common.available", {
+                                size: formatSize(
+                                  destination.volume.availableBytes,
+                                  locale
+                                ),
+                              })}
                             </FieldDescription>
                           </div>
                         ) : (
                           !destinationError && (
                             <FieldDescription>
-                              Choose a folder before adding the download.
+                              {t("add.chooseFirst")}
                             </FieldDescription>
                           )
                         )}
@@ -301,19 +305,25 @@ export function AddLinkDialog({
                             data-icon="inline-start"
                             aria-hidden="true"
                           />
-                          {destination ? "Change folder" : "Choose folder"}
+                          {t(
+                            destination
+                              ? "common.changeFolder"
+                              : "common.chooseFolder"
+                          )}
                         </Button>
                       </div>
                       {destinationError && (
-                        <FieldError>{destinationError}</FieldError>
+                        <FieldError>
+                          {localizeError(destinationError, t)}
+                        </FieldError>
                       )}
                       {existing && !destinationError && (
                         <FieldDescription>
                           {existing.canRedownload
-                            ? "The file is missing from this folder. Download it again using the existing queue entry."
+                            ? t("add.fileMissing")
                             : existing.sameFile
-                              ? "This file is already in the queue."
-                              : "A different download uses this save path. Choose another folder to add this file."}
+                              ? t("add.alreadyQueued")
+                              : t("add.pathTaken")}
                         </FieldDescription>
                       )}
                     </Field>
@@ -324,7 +334,7 @@ export function AddLinkDialog({
                 <DialogClose
                   render={<Button type="button" variant="outline" />}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </DialogClose>
                 <Button
                   type="submit"
@@ -332,8 +342,8 @@ export function AddLinkDialog({
                 >
                   {adding
                     ? file
-                      ? "Preparing download…"
-                      : "Checking link…"
+                      ? t("add.preparing")
+                      : t("add.checking")
                     : submitLabel}
                 </Button>
               </DialogFooter>

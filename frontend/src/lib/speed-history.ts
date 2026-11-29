@@ -1,11 +1,11 @@
 export const speedPeriods = {
-  "1m": { label: "1 minute", seconds: 60 },
-  "5m": { label: "5 minutes", seconds: 300 },
-  "30m": { label: "30 minutes", seconds: 1800 },
-  "3h": { label: "3 hours", seconds: 10800 },
-  "6h": { label: "6 hours", seconds: 21600 },
-  "12h": { label: "12 hours", seconds: 43200 },
-  "24h": { label: "24 hours", seconds: 86400 },
+  "1m": { seconds: 60 },
+  "5m": { seconds: 300 },
+  "30m": { seconds: 1800 },
+  "3h": { seconds: 10800 },
+  "6h": { seconds: 21600 },
+  "12h": { seconds: 43200 },
+  "24h": { seconds: 86400 },
 } as const
 
 export type SpeedPeriod = keyof typeof speedPeriods

@@ -10,6 +10,15 @@ pub enum Theme {
     Dark,
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    Ru,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -17,6 +26,7 @@ pub struct Settings {
     pub max_active: Option<usize>,
     pub connections_per_file: u32,
     pub theme: Option<Theme>,
+    pub language: Language,
     pub chart_period: String,
     pub pause_chart_when_idle: bool,
 }
@@ -28,6 +38,7 @@ impl Default for Settings {
             max_active: Some(3),
             connections_per_file: 8,
             theme: None,
+            language: Language::default(),
             chart_period: "1m".into(),
             pause_chart_when_idle: true,
         }
@@ -43,6 +54,7 @@ pub struct SettingsUpdate {
     pub max_active: Option<Option<usize>>,
     pub connections_per_file: Option<u32>,
     pub theme: Option<Theme>,
+    pub language: Option<Language>,
     pub chart_period: Option<String>,
     pub pause_chart_when_idle: Option<bool>,
 }
@@ -75,6 +87,9 @@ impl Settings {
         }
         if let Some(theme) = update.theme {
             self.theme = Some(theme);
+        }
+        if let Some(language) = update.language {
+            self.language = language;
         }
         if let Some(period) = update.chart_period {
             ensure!(PERIODS.contains(&period.as_str()), "Unknown chart period");

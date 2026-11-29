@@ -3,6 +3,7 @@ import { memo, useId, useLayoutEffect, useRef, useState } from "react"
 import { formatSpeed } from "@/lib/downloads"
 import { type SpeedHistory, speedPeriods } from "@/lib/speed-history"
 import { useSpeedChart, useChartMotion } from "@/hooks/use-speed-chart"
+import { useLocalization } from "@/hooks/use-localization"
 import { speedPaths } from "@/lib/speed-plot"
 
 const plotInset = 3
@@ -18,6 +19,7 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
   speed: number | null
   connected: boolean
 }) {
+  const { locale, t } = useLocalization()
   const id = useId()
   const plot = useRef<SVGSVGElement>(null)
   const [width, setWidth] = useState(160)
@@ -52,13 +54,13 @@ export const DownloadSpeedSparkline = memo(function DownloadSpeedSparkline({
   return (
     <div className="flex w-full min-w-0 items-center gap-2 tabular-nums">
       <span className="min-w-20 shrink-0 text-sm font-normal">
-        {speed === null ? "—" : formatSpeed(speed)}
+        {speed === null ? "—" : formatSpeed(speed, locale)}
       </span>
       {hasHistory && (
         <svg
           ref={plot}
           role="img"
-          aria-label={`Download speed history for ${fileName}, last 60 seconds`}
+          aria-label={t("chart.fileHistory", { file: fileName })}
           viewBox={`0 0 ${width} 28`}
           preserveAspectRatio="none"
           className="pointer-events-none h-7 min-w-0 flex-1"

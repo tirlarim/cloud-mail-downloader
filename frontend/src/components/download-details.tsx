@@ -21,7 +21,9 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
+import { useLocalization } from "@/hooks/use-localization"
 import { api } from "@/lib/api"
+import { describeError, localizeError, type MessageError } from "@/lib/i18n"
 import type { PathTarget } from "@/lib/paths"
 import {
   downloadEta,
@@ -65,19 +67,20 @@ function DownloadPath({
   target: PathTarget
   canReveal: boolean
 }) {
-  const [feedback, setFeedback] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { t } = useLocalization()
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState<MessageError | null>(null)
   const [pending, setPending] = useState(false)
   const label = canReveal
     ? target === "file"
-      ? "Show in Finder"
-      : "Open folder in Finder"
+      ? t("details.showFile")
+      : t("details.openFolder")
     : target === "file"
-      ? "Copy file path"
-      : "Copy directory path"
+      ? t("details.copyFile")
+      : t("details.copyFolder")
 
   async function activate() {
-    setFeedback(null)
+    setCopied(false)
     setError(null)
     setPending(true)
     try {
@@ -88,15 +91,13 @@ function DownloadPath({
         })
       } else {
         await navigator.clipboard.writeText(path.replaceAll(" ", "\\ "))
-        setFeedback("Copied")
+        setCopied(true)
       }
     } catch (error) {
       setError(
-        canReveal && error instanceof Error
-          ? error.message
-          : canReveal
-            ? "Could not open Finder"
-            : "Could not copy"
+        canReveal
+          ? describeError(error, "details.finderError")
+          : { fallback: "details.copyError" }
       )
     } finally {
       setPending(false)
@@ -119,11 +120,11 @@ function DownloadPath({
         </code>
       </Button>
       <span role="status" className="text-xs text-muted-foreground">
-        {feedback}
+        {copied && t("details.copied")}
       </span>
       {error && (
         <span role="alert" className="text-xs text-destructive">
-          {error}
+          {localizeError(error, t)}
         </span>
       )}
     </div>
@@ -151,6 +152,7 @@ export function DownloadDetails({
   onCommentSave,
   onClearSelection,
 }: DownloadDetailsProps) {
+  const { locale, t } = useLocalization()
   const [saved, setSaved] = useState(false)
   const { total, complete } = downloadPieces(download)
   const running = download.status === "downloading"
@@ -161,7 +163,7 @@ export function DownloadDetails({
       ? download.downloadedBytes / download.activeSeconds
       : null
   const verification = verificationStatus(download)
-  const failure = failureMessage(download)
+  const failure = failureMessage(download, locale)
   const sourceUrl = `https://cloud.mail.ru/public/${download.publicId}`
 
   return (
@@ -172,14 +174,14 @@ export function DownloadDetails({
             id="download-details-title"
             className="col-start-1 row-start-1 scroll-mt-4 self-center text-xs font-semibold tracking-wide text-muted-foreground uppercase"
           >
-            Download details
+            {t("details.title")}
           </h2>
           <CardAction className="row-span-1 row-start-1 self-center">
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Close download details"
-              title="Close download details"
+              aria-label={t("details.close")}
+              title={t("details.close")}
               onClick={onClearSelection}
             >
               <XIcon aria-hidden="true" />
@@ -210,10 +212,10 @@ export function DownloadDetails({
               <div className="flex justify-between gap-3 text-xs text-muted-foreground">
                 <span>
                   {download.status === "repairing"
-                    ? "Recovery progress"
+                    ? t("details.recoveryProgress")
                     : download.status === "verifying"
-                      ? "Verification progress"
-                      : "Progress"}
+                      ? t("details.verificationProgress")
+                      : t("common.progress")}
                 </span>
                 <span className="text-foreground tabular-nums">
                   {downloadProgress(download)}%
@@ -227,25 +229,32 @@ export function DownloadDetails({
 
           <section aria-labelledby="transfer-heading" className="grid gap-3">
             <h4 id="transfer-heading" className="text-sm font-semibold">
-              Transfer
+              {t("details.transfer")}
             </h4>
             <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              <DetailField label="Time active">
-                {formatDuration(download.activeSeconds)}
+              <DetailField label={t("details.timeActive")}>
+                {formatDuration(download.activeSeconds, locale)}
               </DetailField>
-              <DetailField label="ETA">{downloadEta(download)}</DetailField>
-              <DetailField label="Connections">
-                {connections} ({download.maxConnections} max)
+              <DetailField label={t("details.eta")}>
+                {downloadEta(download, locale)}
               </DetailField>
-              <DetailField label="Downloaded">
-                {formatSize(download.downloadedBytes)}
+              <DetailField label={t("details.connections")}>
+                {t("details.connectionLimit", {
+                  count: connections,
+                  max: download.maxConnections,
+                })}
               </DetailField>
-              <DetailField label="Download speed">
-                {formatSpeed(speed)}
+              <DetailField label={t("details.downloaded")}>
+                {formatSize(download.downloadedBytes, locale)}
+              </DetailField>
+              <DetailField label={t("details.speed")}>
+                {formatSpeed(speed, locale)}
                 {average !== null && (
                   <span className="text-muted-foreground">
                     {" "}
-                    ({formatSpeed(average)} avg.)
+                    {t("details.average", {
+                      speed: formatSpeed(average, locale),
+                    })}
                   </span>
                 )}
               </DetailField>
@@ -256,53 +265,56 @@ export function DownloadDetails({
 
           <section aria-labelledby="information-heading" className="grid gap-3">
             <h4 id="information-heading" className="text-sm font-semibold">
-              Information
+              {t("details.information")}
             </h4>
             <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              <DetailField label="Total size">
-                {formatSize(download.totalBytes)}
+              <DetailField label={t("details.size")}>
+                {formatSize(download.totalBytes, locale)}
               </DetailField>
-              <DetailField label="Pieces">
-                {total} x {formatSize(download.pieceBytes, "one")} (have{" "}
-                {complete})
+              <DetailField label={t("details.pieces")}>
+                {t("details.piecesCount", {
+                  total,
+                  size: formatSize(download.pieceBytes, locale, "one"),
+                  complete,
+                })}
               </DetailField>
-              <DetailField label="Verification">
+              <DetailField label={t("details.verification")}>
                 <span aria-live="polite">
                   <Badge
                     variant={
-                      verification === "Verified"
+                      verification === "details.verified"
                         ? "success"
-                        : verification === "Mismatch"
+                        : verification === "details.mismatch"
                           ? "destructive"
-                          : verification === "Pending"
+                          : verification === "details.pending"
                             ? "outline"
                             : "secondary"
                     }
                   >
-                    {verification}
+                    {t(verification)}
                     {(download.status === "verifying" ||
                       download.status === "repairing") &&
                       ` ${downloadProgress(download)}%`}
                   </Badge>
                 </span>
               </DetailField>
-              <DetailField label="Added at">
+              <DetailField label={t("details.addedAt")}>
                 {formatTimestamp(download.addedAt)}
               </DetailField>
-              <DetailField label="Downloaded at">
+              <DetailField label={t("details.downloadedAt")}>
                 {formatTimestamp(download.downloadedAt)}
               </DetailField>
-              <DetailField label="Verified at">
+              <DetailField label={t("details.verifiedAt")}>
                 {formatTimestamp(download.verifiedAt)}
               </DetailField>
             </dl>
             <dl className="grid gap-3">
-              <DetailField label="Mail.ru checksum">
+              <DetailField label={t("details.checksum")}>
                 <code className="font-mono text-xs wrap-anywhere">
                   {download.checksum}
                 </code>
               </DetailField>
-              <DetailField label="Save path">
+              <DetailField label={t("details.savePath")}>
                 <DownloadPath
                   path={download.savePath}
                   downloadId={download.id}
@@ -310,7 +322,7 @@ export function DownloadDetails({
                   canReveal={canRevealPaths}
                 />
               </DetailField>
-              <DetailField label="Save directory">
+              <DetailField label={t("details.saveDirectory")}>
                 <DownloadPath
                   path={download.saveDirectory}
                   downloadId={download.id}
@@ -318,7 +330,7 @@ export function DownloadDetails({
                   canReveal={canRevealPaths}
                 />
               </DetailField>
-              <DetailField label="Mail.ru link">
+              <DetailField label={t("details.sourceLink")}>
                 <Button
                   variant="link"
                   nativeButton={false}
@@ -348,7 +360,9 @@ export function DownloadDetails({
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="download-comment">Comment</FieldLabel>
+                <FieldLabel htmlFor="download-comment">
+                  {t("details.comment")}
+                </FieldLabel>
                 <Textarea
                   id="download-comment"
                   value={comment}
@@ -363,7 +377,7 @@ export function DownloadDetails({
             </FieldGroup>
             <div className="flex items-center justify-end gap-2">
               <span role="status" className="text-xs text-muted-foreground">
-                {saved && "Saved"}
+                {saved && t("common.saved")}
               </span>
               <Button
                 type="submit"
@@ -371,7 +385,7 @@ export function DownloadDetails({
                 size="sm"
                 disabled={comment === download.comment}
               >
-                Save
+                {t("common.save")}
               </Button>
             </div>
           </form>

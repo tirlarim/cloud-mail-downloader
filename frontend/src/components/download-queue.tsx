@@ -41,40 +41,38 @@ import {
   type DownloadFilter,
 } from "@/lib/downloads"
 import type { SpeedHistory } from "@/lib/speed-history"
+import { useLocalization } from "@/hooks/use-localization"
 
-const filters = [
-  { id: "all", label: "All", empty: "No files in the queue" },
-  { id: "active", label: "Active", empty: "No active downloads" },
-  { id: "completed", label: "Completed", empty: "No completed downloads" },
-  { id: "missing", label: "Missing", empty: "No missing downloads" },
-  { id: "errors", label: "Errors", empty: "No failed downloads" },
-] as const
+const emptyMessages = {
+  all: "queue.emptyAll",
+  active: "queue.emptyActive",
+  completed: "queue.emptyCompleted",
+  missing: "queue.emptyMissing",
+  errors: "queue.emptyErrors",
+} as const
+const filters = Object.keys(emptyMessages) as DownloadFilter[]
 
 const columns = [
-  { id: "name", label: "File name", minWidth: 160, className: "ps-4" },
+  { id: "name", minWidth: 160, className: "ps-4" },
   {
     id: "progress",
-    label: "Progress",
     minWidth: 128,
     className: "hidden w-[28%] md:table-cell",
   },
   {
     id: "speed",
-    label: "Speed",
     minWidth: 172,
     className: "hidden w-[26%] md:table-cell lg:w-[20%]",
   },
   {
     id: "remaining",
-    label: "Time left",
     minWidth: 88,
     className: "hidden w-[11%] lg:table-cell",
   },
   {
     id: "action",
-    label: "Action",
-    minWidth: 96,
-    className: "w-24 pe-4 md:w-28",
+    minWidth: 136,
+    className: "w-34 pe-4 md:w-36",
   },
 ] as const
 
@@ -121,6 +119,7 @@ function ColumnResizeHandle({
   column: (typeof columns)[number]
   onResize: (widths: ColumnWidths) => void
 }) {
+  const { t } = useLocalization()
   const drag = useRef<{
     pointerId: number
     startX: number
@@ -182,8 +181,8 @@ function ColumnResizeHandle({
       variant="ghost"
       size="icon-xs"
       className="absolute inset-y-0 right-0 h-full w-3 cursor-col-resize touch-none rounded-none p-0 active:translate-y-0"
-      aria-label={`Resize ${column.label} column`}
-      title="Drag to resize. Use Left and Right arrow keys when focused."
+      aria-label={t("queue.resizeColumn", { label: t(`queue.${column.id}`) })}
+      title={t("queue.resizeHelp")}
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
       onPointerUp={endDrag}
@@ -210,13 +209,14 @@ type DownloadQueueProps = {
 }
 
 function RowProgress({ download }: { download: Download }) {
+  const { locale, t } = useLocalization()
   const running = download.status === "downloading"
   const showProgress =
     running ||
     download.status === "paused" ||
     download.status === "verifying" ||
     download.status === "repairing"
-  const error = failureMessage(download)
+  const error = failureMessage(download, locale)
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -232,7 +232,7 @@ function RowProgress({ download }: { download: Download }) {
       {error && <span className="text-xs text-destructive">{error}</span>}
       {running && (
         <span className="text-xs text-muted-foreground tabular-nums lg:hidden">
-          {downloadEta(download)} left
+          {t("queue.timeLeft", { time: downloadEta(download, locale) })}
         </span>
       )}
     </div>
@@ -249,6 +249,7 @@ export function DownloadQueue({
   histories,
   connected,
 }: DownloadQueueProps) {
+  const { locale, t } = useLocalization()
   const [widths, setWidths] = useState<ColumnWidths>({})
   const counts = {
     all: downloads.length,
@@ -268,22 +269,22 @@ export function DownloadQueue({
   return (
     <Card size="sm" className="gap-2 pb-0">
       <CardHeader className="gap-2">
-        <CardTitle className="sr-only">Download queue</CardTitle>
+        <CardTitle className="sr-only">{t("queue.title")}</CardTitle>
         <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
           <ToggleGroup
-            aria-label="Download filters"
+            aria-label={t("queue.filters")}
             size="sm"
             spacing={1}
             value={[filter]}
             className="max-w-full flex-wrap"
             onValueChange={(values) => {
-              const next = filters.find(({ id }) => id === values[0])
-              if (next) onFilter(next.id)
+              const next = filters.find((id) => id === values[0])
+              if (next) onFilter(next)
             }}
           >
-            {filters.map(({ id, label }) => (
+            {filters.map((id) => (
               <ToggleGroupItem key={id} value={id}>
-                {label}
+                {t(`queue.${id}`)}
                 <Badge variant="secondary" className="tabular-nums">
                   {counts[id]}
                 </Badge>
@@ -292,8 +293,10 @@ export function DownloadQueue({
           </ToggleGroup>
           <CardAction className="m-0 flex items-center gap-1 self-center text-sm font-medium text-primary tabular-nums">
             <ArrowDownIcon className="size-4" aria-hidden="true" />
-            <span className="text-xs text-muted-foreground">Total</span>
-            {formatSpeed(totalDownloadSpeed(downloads))}
+            <span className="text-xs text-muted-foreground">
+              {t("queue.total")}
+            </span>
+            {formatSpeed(totalDownloadSpeed(downloads), locale)}
           </CardAction>
         </div>
       </CardHeader>
@@ -302,13 +305,11 @@ export function DownloadQueue({
         {visible.length === 0 ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>
-                {filters.find(({ id }) => id === filter)?.empty}
-              </EmptyTitle>
+              <EmptyTitle>{t(emptyMessages[filter])}</EmptyTitle>
             </EmptyHeader>
           </Empty>
         ) : (
-          <Table aria-label="Download queue" className="table-fixed">
+          <Table aria-label={t("queue.title")} className="table-fixed">
             <TableHeader>
               <TableRow>
                 {columns.map((column, index) => (
@@ -324,7 +325,7 @@ export function DownloadQueue({
                           : `${widths[column.id]}%`,
                     }}
                   >
-                    <span className="pe-3">{column.label}</span>
+                    <span className="pe-3">{t(`queue.${column.id}`)}</span>
                     {index < columns.length - 1 && (
                       <ColumnResizeHandle
                         column={column}
@@ -370,8 +371,13 @@ export function DownloadQueue({
                             </span>
                           </Button>
                           <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatSize(download.downloadedBytes)} of{" "}
-                            {formatSize(download.totalBytes)}
+                            {t("queue.downloadedOf", {
+                              downloaded: formatSize(
+                                download.downloadedBytes,
+                                locale
+                              ),
+                              total: formatSize(download.totalBytes, locale),
+                            })}
                           </div>
                         </div>
                       </div>
@@ -403,11 +409,11 @@ export function DownloadQueue({
                       ) : speed === null ? (
                         "—"
                       ) : (
-                        formatSpeed(speed)
+                        formatSpeed(speed, locale)
                       )}
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground tabular-nums lg:table-cell">
-                      {downloadEta(download)}
+                      {downloadEta(download, locale)}
                     </TableCell>
                     <TableCell className="pe-4">
                       <TransferAction

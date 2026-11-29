@@ -1,4 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { CloudDownloadIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import { AddLinkDialog } from "@/components/add-link-dialog"
@@ -9,8 +17,16 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FieldError } from "@/components/ui/field"
+import { LocaleContext } from "@/hooks/use-localization"
 import { usePolling } from "@/hooks/use-polling"
 import { api } from "@/lib/api"
+import {
+  describeError,
+  localizations,
+  localizeError,
+  resolveLocale,
+  type MessageError,
+} from "@/lib/i18n"
 import { canUseFinder } from "@/lib/paths"
 import type { DownloadDestination } from "@/lib/destinations"
 import {
@@ -38,17 +54,22 @@ const DownloadSpeedChart = lazy(
   () => import("@/components/download-speed-chart")
 )
 
+function subscribeToSystemLanguage(notify: () => void) {
+  window.addEventListener("languagechange", notify)
+  return () => window.removeEventListener("languagechange", notify)
+}
+
 export default function App() {
   const { setTheme } = useTheme()
   const [downloads, setDownloads] = useState<Download[]>([])
   const [loading, setLoading] = useState(true)
-  const [connectionError, setConnectionError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [connectionError, setConnectionError] = useState(false)
+  const [actionError, setActionError] = useState<MessageError | null>(null)
   const [finderAvailable, setFinderAvailable] = useState(false)
   const [speedHistory] = useState(() => new SpeedHistory())
   const [fileHistories] = useState(() => new Map<string, SpeedHistory>())
   const [settings, setSettings] = useState<AppSettings | null>(null)
-  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [settingsError, setSettingsError] = useState<MessageError | null>(null)
   const [selectedPeriod, setSelectedPeriod] = useState<SpeedPeriod | null>(null)
   const [chartPeriodError, setChartPeriodError] = useState(false)
   const chartWrite = useRef(Promise.resolve())
@@ -63,6 +84,16 @@ export default function App() {
     ({ status }) => status === "downloading"
   ).length
   const comment = selected ? (drafts[selected.id] ?? selected.comment) : ""
+  const systemLanguage = useSyncExternalStore(
+    subscribeToSystemLanguage,
+    () => navigator.language
+  )
+  const locale = resolveLocale(settings?.language ?? "system", systemLanguage)
+  const localization = localizations[locale]
+  const { t } = localization
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
 
   const loadSettings = useCallback(async (signal?: AbortSignal) => {
     setSettingsError(null)
@@ -71,9 +102,7 @@ export default function App() {
       if (!signal?.aborted) setSettings(result)
     } catch (error) {
       if (!signal?.aborted) {
-        setSettingsError(
-          error instanceof Error ? error.message : "Could not load settings."
-        )
+        setSettingsError(describeError(error, "app.loadSettingsError"))
       }
     }
   }, [])
@@ -122,7 +151,7 @@ export default function App() {
         canUseFinder(result.finderAvailable === true, window.location.hostname)
       )
       setLoading(false)
-      setConnectionError(null)
+      setConnectionError(false)
     },
     [fileHistories]
   )
@@ -130,13 +159,9 @@ export default function App() {
     async (signal: AbortSignal) => {
       try {
         await refresh(signal)
-      } catch (error) {
+      } catch {
         if (!signal.aborted) {
-          setConnectionError(
-            error instanceof Error
-              ? error.message
-              : "The download service is unavailable."
-          )
+          setConnectionError(true)
           setLoading(false)
         }
       }
@@ -256,11 +281,7 @@ export default function App() {
       }
       await refresh()
     } catch (error) {
-      setActionError(
-        error instanceof Error
-          ? error.message
-          : "Could not update this download."
-      )
+      setActionError(describeError(error, "app.updateDownloadError"))
     }
   }
   async function addDownload(
@@ -297,15 +318,13 @@ export default function App() {
         return next
       })
     } catch (error) {
-      setActionError(
-        error instanceof Error ? error.message : "Could not save this comment."
-      )
+      setActionError(describeError(error, "app.saveCommentError"))
       throw error
     }
   }
 
   return (
-    <>
+    <LocaleContext.Provider value={localization}>
       <header className="border-b bg-card">
         <div className="mx-auto flex w-full max-w-[112rem] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
@@ -314,11 +333,13 @@ export default function App() {
             </div>
             <span className="text-sm font-semibold">Cloud Mail Downloader</span>
           </div>
-          {connectionError && <Badge variant="destructive">Disconnected</Badge>}
+          {connectionError && (
+            <Badge variant="destructive">{t("common.disconnected")}</Badge>
+          )}
           <div className="ml-auto flex items-center">
             <SettingsDialog
               settings={settings}
-              loadError={settingsError}
+              loadError={settingsError && localizeError(settingsError, t)}
               onRetry={() => void loadSettings()}
               onSave={saveAppSettings}
             />
@@ -328,7 +349,9 @@ export default function App() {
 
       <main className="mx-auto grid w-full max-w-[112rem] gap-4 px-4 py-5 sm:px-6 sm:py-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Downloads</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {t("common.downloads")}
+          </h1>
           <AddLinkDialog
             defaultDirectory={settings?.defaultDirectory ?? null}
             downloads={downloads}
@@ -340,12 +363,12 @@ export default function App() {
 
         {actionError && (
           <p role="alert" className="text-sm text-destructive">
-            {actionError}
+            {localizeError(actionError, t)}
           </p>
         )}
         {loading && (
           <p role="status" className="text-sm text-muted-foreground">
-            Connecting to download service…
+            {t("app.connecting")}
           </p>
         )}
 
@@ -377,7 +400,7 @@ export default function App() {
             />
           ) : (
             <Card className="px-4">
-              <Suspense fallback={<p role="status">Loading speed chart…</p>}>
+              <Suspense fallback={<p role="status">{t("app.loadingChart")}</p>}>
                 <DownloadSpeedChart
                   history={speedHistory}
                   currentSpeed={totalDownloadSpeed(downloads)}
@@ -391,13 +414,13 @@ export default function App() {
               </Suspense>
               {chartPeriodError && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <FieldError>Could not save the chart period.</FieldError>
+                  <FieldError>{t("app.saveChartPeriodError")}</FieldError>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => changeSpeedPeriod(speedPeriod)}
                   >
-                    Retry
+                    {t("common.retry")}
                   </Button>
                 </div>
               )}
@@ -405,6 +428,6 @@ export default function App() {
           )}
         </div>
       </main>
-    </>
+    </LocaleContext.Provider>
   )
 }

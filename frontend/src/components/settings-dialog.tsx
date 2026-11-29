@@ -45,6 +45,16 @@ import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Toggle } from "@/components/ui/toggle"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useLocalization } from "@/hooks/use-localization"
+import {
+  describeError,
+  languages,
+  localizeError,
+  type Language,
+  type MessageError,
+  type MessageKey,
+} from "@/lib/i18n"
 import type { AppSettings, SettingsUpdate, Theme } from "@/lib/settings"
 
 type EditableSettings = {
@@ -52,6 +62,7 @@ type EditableSettings = {
   maxActive: number | null
   connectionsPerFile: number
   theme: Theme
+  language: Language
   pauseChartWhenIdle: boolean
 }
 
@@ -60,13 +71,19 @@ const defaults = {
   maxActive: 3,
   connectionsPerFile: 8,
   theme: "system",
+  language: "system",
   pauseChartWhenIdle: true,
 } satisfies EditableSettings
+const languageLabels = {
+  system: "settings.systemLanguage",
+  en: "settings.english",
+  ru: "settings.russian",
+} satisfies Record<Language, MessageKey>
 const desktopTabs = "(min-width: 640px)"
 const sectionClass = "min-w-0 px-4 py-4 sm:min-h-[24rem] sm:px-5"
 const tabClass =
-  "h-9 min-w-0 gap-2 px-2.5 text-xs sm:flex-none sm:text-sm data-active:bg-accent data-active:text-accent-foreground group-data-[variant=default]/tabs-list:data-active:shadow-none"
-const tabIconClass = "hidden min-[400px]:block"
+  "h-9 min-w-0 flex-auto gap-2 px-1 text-xs sm:flex-none sm:px-2.5 sm:text-sm data-active:bg-accent data-active:text-accent-foreground group-data-[variant=default]/tabs-list:data-active:shadow-none"
+const tabIconClass = "hidden sm:block"
 
 function subscribeToTabLayout(notify: () => void) {
   const media = window.matchMedia(desktopTabs)
@@ -94,6 +111,7 @@ function changedSettings(
   if (next.connectionsPerFile !== previous.connectionsPerFile)
     update.connectionsPerFile = next.connectionsPerFile
   if (next.theme !== previous.theme) update.theme = next.theme
+  if (next.language !== previous.language) update.language = next.language
   if (next.pauseChartWhenIdle !== previous.pauseChartWhenIdle)
     update.pauseChartWhenIdle = next.pauseChartWhenIdle
   return update
@@ -108,17 +126,18 @@ function ResetSetting({
   disabled: boolean
   onReset: () => void
 }) {
+  const { t } = useLocalization()
   return (
     <Button
       type="button"
       variant="ghost"
       size="sm"
-      aria-label={`Reset ${label}`}
+      aria-label={t("settings.resetSetting", { label })}
       disabled={disabled}
       onClick={onReset}
     >
       <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
-      Reset
+      {t("settings.reset")}
     </Button>
   )
 }
@@ -207,8 +226,10 @@ export function SettingsDialog({
   onRetry: () => void
   onSave: (update: SettingsUpdate) => Promise<void>
 }) {
+  const { t } = useLocalization()
   const { theme } = useTheme()
   const pauseChartId = useId()
+  const languageId = useId()
   const vertical = useDesktopTabs()
   const folderButton = useRef<HTMLButtonElement>(null)
   const restoreFolderFocus = useRef(false)
@@ -221,12 +242,13 @@ export function SettingsDialog({
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveResult, setSaveResult] = useState<
-    { kind: "saved" } | { kind: "error"; message: string } | null
+    { kind: "saved" } | { kind: "error"; error: MessageError } | null
   >(null)
   const browserTheme = theme === "dark" || theme === "light" ? theme : "system"
   const saved = {
     ...(settings ?? defaults),
     theme: settings?.theme ?? browserTheme,
+    language: settings?.language ?? defaults.language,
     pauseChartWhenIdle:
       settings?.pauseChartWhenIdle ?? defaults.pauseChartWhenIdle,
   }
@@ -280,8 +302,7 @@ export function SettingsDialog({
     } catch (error) {
       setSaveResult({
         kind: "error",
-        message:
-          error instanceof Error ? error.message : "Could not save settings.",
+        error: describeError(error, "settings.saveError"),
       })
     } finally {
       setSaving(false)
@@ -309,8 +330,8 @@ export function SettingsDialog({
     >
       <DialogTrigger
         render={<Button variant="ghost" size="icon" />}
-        aria-label="Settings"
-        title="Settings"
+        aria-label={t("common.settings")}
+        title={t("common.settings")}
       >
         <SettingsIcon aria-hidden="true" />
       </DialogTrigger>
@@ -345,11 +366,13 @@ export function SettingsDialog({
                     />
                   </span>
                 )}
-                <DialogTitle className="text-lg">Settings</DialogTitle>
+                <DialogTitle className="text-lg">
+                  {t("common.settings")}
+                </DialogTitle>
               </div>
             </DialogHeader>
             {settings ? (
-              <div>
+              <div className="min-w-0">
                 <Tabs
                   value={tab}
                   onValueChange={(next) => {
@@ -364,39 +387,39 @@ export function SettingsDialog({
                   className="gap-0"
                 >
                   <TabsList
-                    aria-label="Settings sections"
+                    aria-label={t("settings.sections")}
                     activateOnFocus
-                    className="w-full rounded-none border-b bg-muted/45 p-2 group-data-horizontal/tabs:h-auto group-data-vertical/tabs:h-auto sm:w-38 sm:shrink-0 sm:justify-start sm:border-r sm:border-b-0 sm:p-2.5"
+                    className="w-full rounded-none border-b bg-muted/45 p-2 group-data-horizontal/tabs:h-auto group-data-vertical/tabs:h-auto sm:w-44 sm:shrink-0 sm:justify-start sm:border-r sm:border-b-0 sm:p-2.5"
                   >
                     <TabsTrigger value="downloads" className={tabClass}>
                       <DownloadIcon
                         className={tabIconClass}
                         aria-hidden="true"
                       />
-                      Downloads
+                      {t("common.downloads")}
                     </TabsTrigger>
                     <TabsTrigger value="appearance" className={tabClass}>
                       <SunMoonIcon
                         className={tabIconClass}
                         aria-hidden="true"
                       />
-                      Appearance
+                      {t("settings.appearance")}
                     </TabsTrigger>
                     <TabsTrigger value="advanced" className={tabClass}>
                       <SlidersVerticalIcon
                         className={tabIconClass}
                         aria-hidden="true"
                       />
-                      Advanced
+                      {t("settings.advanced")}
                     </TabsTrigger>
                   </TabsList>
                   <TabsContent value="downloads" className={sectionClass}>
                     <FieldGroup className="gap-3.5">
                       <Field>
                         <div className="flex items-start justify-between gap-2">
-                          <FieldTitle>Default download folder</FieldTitle>
+                          <FieldTitle>{t("settings.defaultFolder")}</FieldTitle>
                           <ResetSetting
-                            label="default download folder"
+                            label={t("settings.defaultFolder")}
                             disabled={
                               saving || values.defaultDirectory === null
                             }
@@ -415,7 +438,7 @@ export function SettingsDialog({
                             />
                             <p className="text-xs wrap-anywhere">
                               {values.defaultDirectory ??
-                                "Ask where to save each new file"}
+                                t("settings.askFolder")}
                             </p>
                           </div>
                           <Button
@@ -427,25 +450,23 @@ export function SettingsDialog({
                             onClick={() => setChoosingFolder(true)}
                           >
                             {values.defaultDirectory
-                              ? "Change folder"
-                              : "Choose folder"}
+                              ? t("common.changeFolder")
+                              : t("common.chooseFolder")}
                           </Button>
                         </div>
                       </Field>
                       <Separator />
                       <LimitSetting
-                        label="Maximum active tasks"
+                        label={t("settings.maximumTasks")}
                         description={
                           limitOverridden ? (
-                            <>
-                              Set by{" "}
-                              <code className="wrap-anywhere">
-                                CLOUDMAIL_CONCURRENT_DOWNLOADS
-                              </code>
-                              .
-                            </>
+                            <span className="wrap-anywhere">
+                              {t("settings.setBy", {
+                                name: "CLOUDMAIL_CONCURRENT_DOWNLOADS",
+                              })}
+                            </span>
                           ) : (
-                            "Includes transfers, verification, and repair."
+                            t("settings.tasksDescription")
                           )
                         }
                         value={values.maxActive ?? previousLimit}
@@ -473,19 +494,19 @@ export function SettingsDialog({
                               data-icon="inline-start"
                               aria-hidden="true"
                             />
-                            Unlimited
+                            {t("settings.unlimited")}
                           </Toggle>
                           {values.maxActive === null && (
                             <span className="text-xs text-muted-foreground">
-                              The queue has no task limit.
+                              {t("settings.noTaskLimit")}
                             </span>
                           )}
                         </div>
                       </LimitSetting>
                       <Separator />
                       <LimitSetting
-                        label="Max connections per file"
-                        description="Applies to new downloads. Small files may use just one connection."
+                        label={t("settings.connections")}
+                        description={t("settings.connectionsDescription")}
                         value={values.connectionsPerFile}
                         sliderDisabled={saving}
                         resetDisabled={
@@ -505,21 +526,55 @@ export function SettingsDialog({
                     </FieldGroup>
                   </TabsContent>
                   <TabsContent value="appearance" className={sectionClass}>
-                    <Field>
-                      <div className="flex items-start justify-between gap-2">
-                        <FieldTitle>Color theme</FieldTitle>
-                        <ResetSetting
-                          label="color theme"
-                          disabled={saving || values.theme === defaults.theme}
-                          onReset={() => edit({ theme: defaults.theme })}
+                    <FieldGroup className="gap-3.5">
+                      <Field>
+                        <div className="flex items-start justify-between gap-2">
+                          <FieldTitle>{t("settings.colorTheme")}</FieldTitle>
+                          <ResetSetting
+                            label={t("settings.colorTheme")}
+                            disabled={saving || values.theme === defaults.theme}
+                            onReset={() => edit({ theme: defaults.theme })}
+                          />
+                        </div>
+                        <ThemeToggle
+                          theme={values.theme}
+                          disabled={saving}
+                          onChange={(value) => edit({ theme: value })}
                         />
-                      </div>
-                      <ThemeToggle
-                        theme={values.theme}
-                        disabled={saving}
-                        onChange={(value) => edit({ theme: value })}
-                      />
-                    </Field>
+                      </Field>
+                      <Separator />
+                      <Field>
+                        <FieldTitle id={languageId}>
+                          {t("settings.language")}
+                        </FieldTitle>
+                        <ToggleGroup
+                          aria-labelledby={languageId}
+                          value={[values.language]}
+                          onValueChange={([value]) => {
+                            const language = languages.find(
+                              (option) => option === value
+                            )
+                            if (language) edit({ language })
+                          }}
+                          disabled={saving}
+                          variant="outline"
+                          className="max-w-full flex-wrap"
+                        >
+                          {languages.map((language) => (
+                            <ToggleGroupItem
+                              key={language}
+                              type="button"
+                              value={language}
+                              lang={
+                                language === "system" ? undefined : language
+                              }
+                            >
+                              {t(languageLabels[language])}
+                            </ToggleGroupItem>
+                          ))}
+                        </ToggleGroup>
+                      </Field>
+                    </FieldGroup>
                   </TabsContent>
                   <TabsContent value="advanced" className={sectionClass}>
                     <Field>
@@ -528,10 +583,10 @@ export function SettingsDialog({
                           id={`${pauseChartId}-label`}
                           htmlFor={pauseChartId}
                         >
-                          Pause speed chart when idle
+                          {t("settings.pauseChart")}
                         </FieldLabel>
                         <ResetSetting
-                          label="pause speed chart when idle"
+                          label={t("settings.pauseChart")}
                           disabled={
                             saving ||
                             values.pauseChartWhenIdle ===
@@ -549,8 +604,7 @@ export function SettingsDialog({
                           id={`${pauseChartId}-description`}
                           className="text-xs"
                         >
-                          Freeze the total speed chart while no files are
-                          downloading.
+                          {t("settings.pauseChartDescription")}
                         </FieldDescription>
                         <Switch
                           id={pauseChartId}
@@ -568,7 +622,7 @@ export function SettingsDialog({
                 </Tabs>
                 {saveResult?.kind === "error" && (
                   <FieldError className="border-t px-4 py-2">
-                    {saveResult.message}
+                    {localizeError(saveResult.error, t)}
                   </FieldError>
                 )}
                 <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -584,15 +638,15 @@ export function SettingsDialog({
                         data-icon="inline-start"
                         aria-hidden="true"
                       />
-                      Reset all
+                      {t("settings.resetAll")}
                     </Button>
                     <span
                       role="status"
                       className="text-xs text-muted-foreground"
                     >
                       {dirty
-                        ? "Unsaved changes"
-                        : saveResult?.kind === "saved" && "Settings saved"}
+                        ? t("settings.unsaved")
+                        : saveResult?.kind === "saved" && t("settings.saved")}
                     </span>
                   </div>
                   <div className="flex justify-end gap-2">
@@ -605,14 +659,14 @@ export function SettingsDialog({
                         />
                       }
                     >
-                      {dirty ? "Cancel" : "Close"}
+                      {dirty ? t("common.cancel") : t("common.close")}
                     </DialogClose>
                     <Button
                       type="button"
                       disabled={saving || !dirty}
                       onClick={() => void save()}
                     >
-                      {saving ? "Saving…" : "Save settings"}
+                      {saving ? t("settings.saving") : t("settings.save")}
                     </Button>
                   </div>
                 </DialogFooter>
@@ -622,13 +676,13 @@ export function SettingsDialog({
                 <FieldError>{loadError}</FieldError>
                 <DialogFooter>
                   <Button type="button" onClick={onRetry}>
-                    Retry
+                    {t("common.retry")}
                   </Button>
                 </DialogFooter>
               </>
             ) : (
               <p role="status" className="text-muted-foreground">
-                Loading settings…
+                {t("settings.loading")}
               </p>
             )}
           </>

@@ -1,3 +1,5 @@
+import { localizations, localizeDiagnostic, type Locale } from "./i18n.ts"
+
 export type DownloadStatus =
   | "queued"
   | "resolving"
@@ -47,28 +49,24 @@ const MiB = 1024 * KiB
 export const GiB = 1024 * MiB
 export const TiB = 1024 * GiB
 
-const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })
-const upToOne = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 })
-const one = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-})
-const two = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
+function numberFormats(locale: string) {
+  return {
+    whole: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }),
+    compact: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
+    one: new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+    two: new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+  }
+}
 
-export const statusLabels: Record<DownloadStatus, string> = {
-  queued: "Queued",
-  resolving: "Resolving",
-  retry_waiting: "Retrying",
-  downloading: "Downloading",
-  paused: "Paused",
-  verifying: "Verifying",
-  repairing: "Repairing",
-  completed: "Completed",
-  missing: "File missing",
-  failed: "Failed",
+export const downloadNumbers = {
+  en: numberFormats("en-US"),
+  ru: numberFormats("ru-RU"),
 }
 
 export const downloadActions: Partial<
@@ -129,23 +127,46 @@ export function downloadGroup(
   return "active"
 }
 
+function sizeParts(
+  bytes: number,
+  locale: Locale,
+  precision: "compact" | "one"
+) {
+  const { t } = localizations[locale]
+  const formats = downloadNumbers[locale]
+  const number = formats[precision]
+  if (bytes >= TiB)
+    return { value: formats.two.format(bytes / TiB), unit: t("unit.TiB") }
+  if (bytes >= GiB)
+    return { value: formats.two.format(bytes / GiB), unit: t("unit.GiB") }
+  if (bytes >= MiB)
+    return { value: number.format(bytes / MiB), unit: t("unit.MiB") }
+  if (bytes >= KiB)
+    return { value: number.format(bytes / KiB), unit: t("unit.KiB") }
+  return { value: formats.whole.format(bytes), unit: t("unit.B") }
+}
+
 export function formatSize(
   bytes: number,
+  locale: Locale,
   precision: "compact" | "one" = "compact"
 ) {
-  const number = precision === "one" ? one : upToOne
-  if (bytes >= TiB) return two.format(bytes / TiB) + " TiB"
-  if (bytes >= GiB) return two.format(bytes / GiB) + " GiB"
-  if (bytes >= MiB) return number.format(bytes / MiB) + " MiB"
-  if (bytes >= KiB) return number.format(bytes / KiB) + " KiB"
-  return whole.format(bytes) + " B"
+  const { value, unit } = sizeParts(bytes, locale, precision)
+  return `${value}\u00a0${unit}`
 }
 
-export function formatSpeed(bytesPerSecond: number) {
-  return formatSize(bytesPerSecond, "one") + "/s"
+export function speedParts(bytesPerSecond: number, locale: Locale) {
+  const { value, unit } = sizeParts(bytesPerSecond, locale, "one")
+  return { value, unit: localizations[locale].t("unit.perSecond", { unit }) }
 }
 
-export function formatDuration(seconds: number) {
+export function formatSpeed(bytesPerSecond: number, locale: Locale) {
+  const { value, unit } = speedParts(bytesPerSecond, locale)
+  return `${value}\u00a0${unit}`
+}
+
+export function formatDuration(seconds: number, locale: Locale) {
+  const { t } = localizations[locale]
   const parts: string[] = []
   for (const [unit, length] of [
     ["d", 86400],
@@ -154,10 +175,10 @@ export function formatDuration(seconds: number) {
     ["s", 1],
   ] as const) {
     const value = Math.floor(seconds / length)
-    if (value) parts.push(value + unit)
+    if (value) parts.push(t(`unit.${unit}`, { value }))
     seconds %= length
   }
-  return parts.slice(0, 2).join(" ") || "0s"
+  return parts.slice(0, 2).join(" ") || t("unit.s", { value: 0 })
 }
 
 export function formatTimestamp(timestamp: number | null) {
@@ -193,13 +214,14 @@ export function downloadProgress(download: Download) {
       )
 }
 
-export function downloadEta(download: Download) {
+export function downloadEta(download: Download, locale: Locale) {
   if (download.status !== "downloading") return "—"
   if (download.bytesPerSecond === 0) return "∞"
   return formatDuration(
     Math.ceil(
       (download.totalBytes - download.downloadedBytes) / download.bytesPerSecond
-    )
+    ),
+    locale
   )
 }
 
@@ -211,22 +233,21 @@ export function downloadPieces(download: Download) {
 }
 
 export function verificationStatus(download: Download) {
-  if (download.status === "repairing") return "Repairing"
-  if (download.failure === "checksum") return "Mismatch"
-  if (download.verifiedAt !== null) return "Verified"
-  if (download.status === "verifying") return "Verifying"
-  return "Pending"
+  if (download.status === "repairing") return "status.repairing"
+  if (download.failure === "checksum") return "details.mismatch"
+  if (download.verifiedAt !== null) return "details.verified"
+  if (download.status === "verifying") return "status.verifying"
+  return "details.pending"
 }
 
-export function failureMessage(download: Download) {
+export function failureMessage(download: Download, locale: Locale = "en") {
+  const { t } = localizations[locale]
   if (
     download.failure === "checksum" &&
     download.error?.includes("Automatic redownload is disabled")
   ) {
-    return "Checksum did not match."
+    return t("error.checksum")
   }
-  return (
-    download.error ??
-    (download.failure === "checksum" ? "Checksum did not match." : null)
-  )
+  if (download.error != null) return localizeDiagnostic(download.error, t)
+  return download.failure === "checksum" ? t("error.checksum") : null
 }

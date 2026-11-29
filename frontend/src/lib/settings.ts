@@ -1,4 +1,5 @@
 import { api } from "@/lib/api"
+import type { Language } from "@/lib/i18n"
 import type { SpeedPeriod } from "@/lib/speed-history"
 
 export type Theme = "system" | "light" | "dark"
@@ -9,6 +10,7 @@ export type AppSettings = {
   maxActiveOverridden: boolean
   connectionsPerFile: number
   theme: Theme | null
+  language: Language
   chartPeriod: SpeedPeriod
   pauseChartWhenIdle: boolean
 }

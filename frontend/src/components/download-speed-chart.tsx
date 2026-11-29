@@ -34,7 +34,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useSpeedChart, useChartMotion } from "@/hooks/use-speed-chart"
-import { formatDuration, formatSpeed } from "@/lib/downloads"
+import { useLocalization } from "@/hooks/use-localization"
+import {
+  downloadNumbers,
+  formatDuration,
+  formatSpeed,
+  speedParts,
+} from "@/lib/downloads"
 import {
   speedPeriods,
   type SpeedHistory,
@@ -43,16 +49,17 @@ import {
 } from "@/lib/speed-history"
 import { speedPaths } from "@/lib/speed-plot"
 
-const periodOptions = Object.entries(speedPeriods).map(
-  ([value, { label }]) => ({ value: value as SpeedPeriod, label })
-)
+const periods = Object.keys(speedPeriods) as SpeedPeriod[]
 const axisIntervals = 3
-const axisNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 })
-const clockFormat = new Intl.DateTimeFormat("en-GB", {
+const clockOptions = {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
-})
+} as const
+const clocks = {
+  en: new Intl.DateTimeFormat("en-GB", clockOptions),
+  ru: new Intl.DateTimeFormat("ru-RU", clockOptions),
+}
 const height = 176
 const top = 8
 const bottom = height - 26
@@ -78,6 +85,11 @@ export default memo(function DownloadSpeedChart({
   onWidthChange,
   connected,
 }: DownloadSpeedChartProps) {
+  const { locale, t } = useLocalization()
+  const periodOptions = useMemo(
+    () => periods.map((value) => ({ value, label: t(`period.${value}`) })),
+    [t]
+  )
   const container = useRef<HTMLElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -114,31 +126,34 @@ export default memo(function DownloadSpeedChart({
     [1024 ** 4, 1024 ** 3, 1024 ** 2, 1024].find(
       (size) => latest.peak >= size
     ) ?? 1
-  const unitLabel = formatSpeed(unit).split(" ")[1]
+  const unitLabel = speedParts(unit, locale).unit
   const targetStep = Math.max(latest.peak / (axisIntervals * unit), 1)
   const magnitude = 10 ** Math.floor(Math.log10(targetStep))
   const step =
     ([1, 2, 5, 10].find((value) => value >= targetStep / magnitude) ?? 10) *
     magnitude *
     unit
-  const [speedValue, speedUnit] = formatSpeed(currentSpeed).split(" ")
+  const { value: speedValue, unit: speedUnit } = speedParts(
+    currentSpeed,
+    locale
+  )
 
   return (
     <section
       ref={container}
-      aria-label="Overall download speed"
+      aria-label={t("chart.overview")}
       className="grid gap-3"
     >
       <CardHeader className="flex flex-wrap items-start justify-between gap-3 px-0">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>
-              <h2>Total download speed</h2>
+              <h2>{t("chart.title")}</h2>
             </CardTitle>
             {connected && paused && (
               <Badge variant="secondary" role="status">
                 <PauseIcon data-icon="inline-start" aria-hidden="true" />
-                Paused
+                {t("common.paused")}
               </Badge>
             )}
           </div>
@@ -149,10 +164,9 @@ export default memo(function DownloadSpeedChart({
             </span>
           </p>
           <p className="text-xs text-muted-foreground">
-            All downloads ·{" "}
             {connected && idle
-              ? "No active transfers"
-              : `${activeCount} downloading`}
+              ? t("chart.noActive")
+              : t("chart.active", { count: activeCount })}
           </p>
         </div>
         <CardAction>
@@ -164,7 +178,7 @@ export default memo(function DownloadSpeedChart({
                 onPeriodChange(value as SpeedPeriod)
             }}
           >
-            <SelectTrigger aria-label="Chart period" size="sm">
+            <SelectTrigger aria-label={t("chart.period")} size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -202,8 +216,12 @@ export default memo(function DownloadSpeedChart({
           historyLoaded={origin !== undefined}
         />
         <footer className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <span>Average {average === null ? "—" : formatSpeed(average)}</span>
-          <span>Last {speedPeriods[period].label}</span>
+          <span>
+            {t("chart.average", {
+              speed: average === null ? "—" : formatSpeed(average, locale),
+            })}
+          </span>
+          <span>{t("chart.last", { period: t(`period.${period}`) })}</span>
         </footer>
       </CardContent>
     </section>
@@ -233,6 +251,9 @@ function SpeedPlot({
   empty: boolean
   historyLoaded: boolean
 }) {
+  const { locale, t } = useLocalization()
+  const axisNumber = downloadNumbers[locale].compact
+  const clockFormat = clocks[locale]
   const id = useId()
   const trace = useRef<SVGGElement>(null)
   const [hover, setHover] = useState<{ time: number; x: number } | null>(null)
@@ -325,7 +346,7 @@ function SpeedPlot({
           className="block h-full w-full rounded-sm text-muted-foreground focus-visible:outline-ring"
           viewBox={`0 0 ${width} ${height}`}
           role="group"
-          aria-label="Total download speed history"
+          aria-label={t("chart.history")}
           aria-describedby={hovered ? `${id}-tooltip` : undefined}
           tabIndex={0}
           onPointerMove={handlePointerMove}
@@ -408,12 +429,12 @@ function SpeedPlot({
             {
               x: left,
               anchor: "start",
-              text: "−" + formatDuration(duration / 1000),
+              text: "−" + formatDuration(duration / 1000, locale),
             },
             {
               x: left + plotWidth / 2,
               anchor: "middle",
-              text: "−" + formatDuration(duration / 2000),
+              text: "−" + formatDuration(duration / 2000, locale),
             },
             {
               x: right,
@@ -421,7 +442,7 @@ function SpeedPlot({
               text:
                 paused || !connected
                   ? clockFormat.format(performance.timeOrigin + latest.time)
-                  : "Now",
+                  : t("chart.now"),
             },
           ].map(({ x, anchor, text }) => (
             <text
@@ -441,13 +462,11 @@ function SpeedPlot({
         <Empty className="h-full p-0">
           <EmptyHeader>
             <EmptyTitle>
-              {historyLoaded
-                ? "No speed history available"
-                : "Loading speed history…"}
+              {t(historyLoaded ? "chart.noHistory" : "chart.loadingHistory")}
             </EmptyTitle>
             {historyLoaded && (
               <EmptyDescription>
-                History appears when a download starts.
+                {t("chart.historyDescription")}
               </EmptyDescription>
             )}
           </EmptyHeader>
@@ -458,12 +477,12 @@ function SpeedPlot({
           role="status"
           className="pointer-events-none absolute inset-0 grid place-items-center text-3xl text-muted-foreground"
         >
-          Disconnected
+          {t("common.disconnected")}
         </p>
       )}
       {width > 0 && !paused && connected && !paths.line && (
         <p className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-xs text-muted-foreground">
-          Waiting for speed samples…
+          {t("chart.waiting")}
         </p>
       )}
       {hovered && (
@@ -482,7 +501,7 @@ function SpeedPlot({
           <div className="text-muted-foreground">
             {clockFormat.format(performance.timeOrigin + hovered.time)}
           </div>
-          <div>{formatSpeed(hovered.speed)}</div>
+          <div>{formatSpeed(hovered.speed, locale)}</div>
         </div>
       )}
     </div>

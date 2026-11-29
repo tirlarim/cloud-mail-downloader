@@ -24,6 +24,16 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
     let database = root.path().join("jobs.sqlite");
     let executable =
         PathBuf::from(std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()));
+    Store::open(&database).await?;
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(&database),
+    )
+    .await?;
+    sqlx::query("INSERT INTO settings(id, data) VALUES(1, ?)")
+        .bind(json!({"connectionsPerFile":8, "chartPeriod":"1m"}).to_string())
+        .execute(&pool)
+        .await?;
+    pool.close().await;
     let start = async |limit| {
         let provider = Provider::new()?;
         let (service, worker) = Service::start(
@@ -73,7 +83,8 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
         defaults,
         json!({
             "defaultDirectory":null, "maxActive":3, "maxActiveOverridden":false,
-            "connectionsPerFile":8, "theme":null, "chartPeriod":"1m", "pauseChartWhenIdle":true
+            "connectionsPerFile":8, "theme":null, "language":"system",
+            "chartPeriod":"1m", "pauseChartWhenIdle":true
         })
     );
 
@@ -102,7 +113,8 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
     request(
         &app,
         Some(json!({
-            "defaultDirectory":directory, "maxActive":6, "connectionsPerFile":2, "theme":"dark"
+            "defaultDirectory":directory, "maxActive":6, "connectionsPerFile":2,
+            "theme":"dark", "language":"ru"
         })),
         StatusCode::OK,
     )
@@ -117,7 +129,8 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
         saved,
         json!({
             "defaultDirectory":directory, "maxActive":6, "maxActiveOverridden":false,
-            "connectionsPerFile":2, "theme":"dark", "chartPeriod":"6h", "pauseChartWhenIdle":false
+            "connectionsPerFile":2, "theme":"dark", "language":"ru",
+            "chartPeriod":"6h", "pauseChartWhenIdle":false
         })
     );
     let unlimited = request(&app, Some(json!({"maxActive":null})), StatusCode::OK).await?;
@@ -129,6 +142,7 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
     let settings = request(&app, None, StatusCode::OK).await?;
     assert_eq!(settings["maxActive"], 4);
     assert_eq!(settings["maxActiveOverridden"], true);
+    assert_eq!(settings["language"], "ru");
     for limit in [json!(7), Value::Null] {
         let rejected = request(
             &app,
@@ -143,14 +157,21 @@ async fn settings_api_persists_updates_and_enforces_the_startup_override() -> Re
                 .contains("CLOUDMAIL_CONCURRENT_DOWNLOADS")
         );
     }
-    let cleared = request(&app, Some(json!({"defaultDirectory":null})), StatusCode::OK).await?;
+    let cleared = request(
+        &app,
+        Some(json!({"defaultDirectory":null, "language":"system"})),
+        StatusCode::OK,
+    )
+    .await?;
     assert!(cleared["defaultDirectory"].is_null());
+    assert_eq!(cleared["language"], "system");
     service.command(Command::Shutdown).await?;
     worker.await??;
 
     let (service, worker, app) = start(None).await?;
     let mut expected = unlimited;
     expected["defaultDirectory"] = Value::Null;
+    expected["language"] = json!("system");
     assert_eq!(request(&app, None, StatusCode::OK).await?, expected);
     service.command(Command::Shutdown).await?;
     worker.await??;

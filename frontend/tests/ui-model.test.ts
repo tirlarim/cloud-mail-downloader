@@ -5,11 +5,17 @@ import {
   downloadGroup,
   downloadProgress,
   failureMessage,
+  formatSize,
   queuedDestination,
-  statusLabels,
+  speedParts,
   verificationStatus,
   type Download,
 } from "../src/lib/downloads.ts"
+import {
+  localizations,
+  localizeDiagnostic,
+  resolveLocale,
+} from "../src/lib/i18n.ts"
 import { SpeedHistory } from "../src/lib/speed-history.ts"
 
 test("zero-byte files have finite progress and require verification", () => {
@@ -22,7 +28,7 @@ test("zero-byte files have finite progress and require verification", () => {
     error: null,
   } as Download
   assert.equal(downloadProgress(file), 0)
-  assert.equal(verificationStatus(file), "Pending")
+  assert.equal(verificationStatus(file), "details.pending")
   assert.equal(downloadProgress({ ...file, status: "completed" }), 100)
   assert.equal(
     failureMessage({
@@ -43,17 +49,45 @@ test("missing files can be downloaded again or removed and keep their verificati
     failure: null,
     error: null,
   } as Download
-  assert.equal(statusLabels[file.status], "File missing")
+  assert.equal(localizations.en.t(`status.${file.status}`), "File missing")
   assert.equal(downloadGroup(file), "missing")
   assert.deepEqual(downloadActions[file.status], ["remove", "redownload"])
   assert.deepEqual(downloadActions.downloading, ["pause"])
   assert.equal(downloadActions.completed, undefined)
-  assert.equal(verificationStatus(file), "Verified")
-  assert.equal(verificationStatus({ ...file, verifiedAt: null }), "Pending")
-  assert.equal(verificationStatus({ ...file, failure: "checksum" }), "Mismatch")
+  assert.equal(verificationStatus(file), "details.verified")
+  assert.equal(
+    verificationStatus({ ...file, verifiedAt: null }),
+    "details.pending"
+  )
+  assert.equal(
+    verificationStatus({ ...file, failure: "checksum" }),
+    "details.mismatch"
+  )
   assert.equal(failureMessage(file), null)
   assert.equal(downloadGroup({ ...file, status: "completed" }), "completed")
   assert.equal(downloadGroup({ ...file, status: "failed" }), "errors")
+})
+
+test("language follows the browser by default and accepts explicit overrides", () => {
+  assert.equal(resolveLocale("system", "ru-RU"), "ru")
+  assert.equal(resolveLocale("system", "ru"), "ru")
+  assert.equal(resolveLocale("system", "en-GB"), "en")
+  assert.equal(resolveLocale("system", "de-DE"), "en")
+  assert.equal(resolveLocale("en", "ru-RU"), "en")
+  assert.equal(resolveLocale("ru", "en-US"), "ru")
+})
+
+test("Russian formatting keeps the entire number separate from the speed unit", () => {
+  const { t } = localizations.ru
+  assert.equal(formatSize(1536, "ru"), `1,5\u00a0${t("unit.KiB")}`)
+  assert.deepEqual(speedParts(1023.9, "ru"), {
+    value: "1\u00a0024",
+    unit: t("unit.perSecond", { unit: t("unit.B") }),
+  })
+  assert.equal(
+    localizeDiagnostic("Checksum mismatch. Retrying download (2/3).", t),
+    t("error.checksumRetry", { attempt: 2, max: 3 })
+  )
 })
 
 test("adding an existing destination offers a redownload only for the same missing file", () => {

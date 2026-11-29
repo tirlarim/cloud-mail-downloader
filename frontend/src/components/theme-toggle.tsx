@@ -2,12 +2,13 @@ import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react"
 import { cn } from "cn"
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useLocalization } from "@/hooks/use-localization"
 import type { Theme } from "@/lib/settings"
 
 const themes = [
-  { value: "system", label: "System", icon: MonitorIcon },
-  { value: "light", label: "Light", icon: SunIcon },
-  { value: "dark", label: "Dark", icon: MoonIcon },
+  { value: "system", label: "settings.systemTheme", icon: MonitorIcon },
+  { value: "light", label: "settings.lightTheme", icon: SunIcon },
+  { value: "dark", label: "settings.darkTheme", icon: MoonIcon },
 ] as const
 
 function ThemePreview({ theme }: { theme: Theme }) {
@@ -52,9 +53,10 @@ export function ThemeToggle({
   disabled: boolean
   onChange: (theme: Theme) => void
 }) {
+  const { t } = useLocalization()
   return (
     <ToggleGroup
-      aria-label="Color theme"
+      aria-label={t("settings.colorTheme")}
       value={[theme]}
       onValueChange={([value]) => {
         const choice = themes.find((option) => option.value === value)
@@ -74,7 +76,7 @@ export function ThemeToggle({
           <ThemePreview theme={value} />
           <span className="flex items-center justify-center gap-1 text-xs">
             <Icon aria-hidden="true" />
-            {label}
+            {t(label)}
           </span>
         </ToggleGroupItem>
       ))}

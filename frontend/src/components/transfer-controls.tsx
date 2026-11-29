@@ -13,10 +13,10 @@ import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
+import { useLocalization } from "@/hooks/use-localization"
 import {
   downloadActions,
   downloadProgress,
-  statusLabels,
   type Download,
   type DownloadAction,
 } from "@/lib/downloads"
@@ -29,11 +29,11 @@ const fileIcons = {
 }
 
 const actions = {
-  pause: { label: "Pause", Icon: PauseIcon },
-  resume: { label: "Resume", Icon: PlayIcon },
-  retry: { label: "Retry", Icon: RotateCwIcon },
-  redownload: { label: "Download again", Icon: FileDownIcon },
-  remove: { label: "Remove from history", Icon: Trash2Icon },
+  pause: PauseIcon,
+  resume: PlayIcon,
+  retry: RotateCwIcon,
+  redownload: FileDownIcon,
+  remove: Trash2Icon,
 }
 
 export function FileIcon({ name, kind }: Pick<Download, "name" | "kind">) {
@@ -50,6 +50,7 @@ export function DownloadStatusBadge({
 }: {
   status: Download["status"]
 }) {
+  const { t } = useLocalization()
   const variant =
     status === "failed" || status === "missing"
       ? "destructive"
@@ -59,10 +60,11 @@ export function DownloadStatusBadge({
         ? "default"
         : "secondary"
 
-  return <Badge variant={variant}>{statusLabels[status]}</Badge>
+  return <Badge variant={variant}>{t(`status.${status}`)}</Badge>
 }
 
 export function TransferProgress({ download }: { download: Download }) {
+  const { t } = useLocalization()
   const verifying =
     download.status === "verifying" || download.status === "repairing"
   const fraction = verifying
@@ -76,7 +78,14 @@ export function TransferProgress({ download }: { download: Download }) {
   return (
     <Progress
       value={fraction * 100}
-      aria-label={`${download.status === "repairing" ? "Recovery" : verifying ? "Verification" : "Download"} progress for ${download.name}`}
+      aria-label={t(
+        download.status === "repairing"
+          ? "details.fileRecoveryProgress"
+          : verifying
+            ? "details.fileVerificationProgress"
+            : "details.fileDownloadProgress",
+        { file: download.name }
+      )}
       aria-valuetext={`${downloadProgress(download)}%`}
       indicatorProps={{
         className: cn(
@@ -101,13 +110,15 @@ export function TransferAction({
   download: Download
   onAction: (action: DownloadAction) => void
 }) {
+  const { t } = useLocalization()
   const availableActions = downloadActions[download.status]
   if (!availableActions) return null
 
   return (
     <div className="flex items-center gap-1">
       {availableActions.map((action) => {
-        const { label, Icon } = actions[action]
+        const Icon = actions[action]
+        const label = t(`action.${action}`)
         const iconOnly = action === "redownload" || action === "remove"
         return (
           <Button
