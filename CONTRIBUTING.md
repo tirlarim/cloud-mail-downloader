@@ -61,7 +61,7 @@ python3 packaging/macos/verify.py --arch arm64 "output/releases/v0.1.0/arm64/Clo
 python3 packaging/macos/verify.py --arch x86_64 "output/releases/v0.1.0/x86_64/Cloud Mail Downloader.app"
 ```
 
-Builds run locally. Packaging does not install services, register domains or change a production host. The launcher starts its own loopback backend, opens the browser and stops its backend when the app quits. The backend also stops if its launcher exits unexpectedly. Existing services on port 3040 are left running; the app selects another local port if needed.
+Builds run locally. The packaged app uses an available loopback port if port 3040 is in use.
 
 The two DMGs and `SHA256SUMS.txt` are written to `output/releases/v0.1.0/`. All three executables in each app contain only that package's architecture. Pass `--arch arm64` or `--arch x86_64` to package just one architecture. Intel smoke tests on an Apple Silicon build host require Rosetta. Each package contains the complete aria2 source archive, its build recipe and third-party license notices. See [bundled components](packaging/macos/THIRD_PARTY.md).
 
@@ -71,7 +71,7 @@ The first package uses an ad hoc signature and is not notarized. Verify both CPU
 
 ## Component documentation
 
-- [Frontend structure and monitoring](frontend/README.md)
+- [Frontend development](frontend/README.md)
 - [Backend configuration and HTTP API](backend/README.md)
 - [Test coverage and the optional live test](backend/TESTING.md)
 - [Checksum recovery](backend/docs/recovery.md)

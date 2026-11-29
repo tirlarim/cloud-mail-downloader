@@ -62,9 +62,7 @@ The packaged app stores its queue, notes and recovery backups in `~/Library/Appl
 
 ## More information
 
-- [Configuration and download guarantees](backend/README.md)
-- [How checksum recovery works](backend/docs/recovery.md)
-- [Development and testing](CONTRIBUTING.md)
+- [Build from source and contribute](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
 
 ## License

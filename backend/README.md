@@ -20,35 +20,20 @@ backend. `npm run build` creates production assets; set `CLOUDMAIL_WEB_DIR` to t
 
 ## Download guarantees
 
-- aria2 handles splitting, bounded HTTP ranges, retries, and its durable segment map.
-  Each request is derived from a Metalink with the **exact** source size. The
-  local integration test rejects missing or open-ended Range headers.
-- Up to three files transfer concurrently by default, with eight connections per file by
-  default (API range: 1–16). Actual connection count depends on file size and server.
-- The queue is saved in SQLite with WAL and full synchronous writes. After a
-  service restart, unfinished active jobs become **Paused**; resume is explicit.
+- By default, up to three files transfer concurrently, with up to eight
+  connections per file. The actual connection count depends on file size and the server.
+- The queue persists across restarts. After a restart, unfinished active jobs
+  become **Paused** and must be resumed manually.
 - Source metadata is checked again before every start/resume. A changed name,
   size or checksum stops the job while preserving its partial data. Expired
-  download URLs are refreshed with bounded exponential backoff (eight attempts).
-- A sibling `<filename>.download` directory contains `identity.json`,
-  `download.part`, and aria2's map. Existing destinations and unrelated workspaces
-  are never overwritten. Missing maps block unsafe resume. Fully transferred
-  files can be reverified after an interrupted finalization.
-- Verification reads the file in 1 MiB buffers on a blocking worker, supports
-  pause, and validates its exact size and Mail.ru checksum. Only a verified file
-  is linked atomically into its final name without overwriting an existing file.
-  The completed queue state is committed before its owned staging directory is removed.
-- A checksum mismatch first enters **Repairing**. The service searches for
-  unaligned copies of the preceding 32 KiB, checks fresh bounded ranges twice,
-  and validates the full checksum with proposed replacements before writing.
-  Constant runs, including zeros, are lower-priority candidates. Original bytes
-  are backed up outside staging, and the modified disk file is verified again.
-  This recovery does not depend on ZIP structure or any other file format.
-- If recovery cannot restore the checksum, a fresh transfer is scheduled after ten seconds, with up to two
-  automatic retries. Only the failed job's owned partial file and segment map are
-  discarded, after source identity is checked again. Pausing cancels the scheduled
-  retry. Retry state survives service restarts; interrupted work remains paused.
-  After three failed transfers, **Retry** starts another cycle.
+  download URLs are refreshed automatically.
+- Incomplete files are stored in a sibling `<filename>.download` directory.
+  The service checks the exact size and Mail.ru checksum before publishing a
+  file at its final path. Existing files and unrelated directories are protected
+  from overwrites.
+- If the checksum differs, the service attempts [automatic repair](docs/recovery.md).
+  If repair fails, it can download the file again up to twice. Pausing cancels
+  a scheduled retry. After three failed transfers, **Retry** starts another cycle.
 - Removing a queue entry through the API keeps all remaining files.
 - Completed file paths are checked at startup and every two seconds. A deleted,
   moved or nonregular destination changes the durable status to **Missing**.
@@ -62,9 +47,6 @@ with zeros to 20 bytes. For larger files, it is
 The implementation matches native application test vectors and
 [rclone's mrhash implementation](https://github.com/rclone/rclone/blob/master/backend/mailru/mrhash/mrhash.go).
 This source checksum verifies transfer integrity; it is not an authenticity signature.
-
-The [recovery guide](docs/recovery.md) describes the duplicated-region pattern,
-recovery limits and format-independent repair procedure.
 
 ## Configuration
 
