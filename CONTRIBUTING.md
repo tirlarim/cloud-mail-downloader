@@ -70,8 +70,8 @@ Before the first Sparkle release, create the signing key in the macOS Keychain. 
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 python3 packaging/macos/build.py --generate-sparkle-key
 python3 packaging/macos/build.py
-python3 packaging/macos/verify.py --arch arm64 "output/releases/v1.0.0/arm64/Cloud Mail Downloader.app"
-python3 packaging/macos/verify.py --arch x86_64 "output/releases/v1.0.0/x86_64/Cloud Mail Downloader.app"
+python3 packaging/macos/verify.py --arch arm64 "output/releases/v1.1.0/arm64/Cloud Mail Downloader.app"
+python3 packaging/macos/verify.py --arch x86_64 "output/releases/v1.1.0/x86_64/Cloud Mail Downloader.app"
 ```
 
 Builds run locally. The packaged app uses an available loopback port if port 3040 is in use.

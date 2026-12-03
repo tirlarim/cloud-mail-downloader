@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Watch download progress in Finder: active downloads show a progress bar, and Finder's cancel button pauses the download and keeps the partial data.
+- View steadier speed charts: the live edge no longer stalls or jumps, and short service delays no longer show false speed peaks.
+
 ## 1.0.0
 
 - Use the download interface in English or Russian. Choose a language in Settings or follow the browser language.
