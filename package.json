@@ -6,6 +6,7 @@
     "setup": "npm --prefix frontend ci",
     "dev": "npm --prefix frontend run dev",
     "dev:backend": "cd backend && cargo run --locked",
+    "dev:mock": "python3 backend/dev/mock_cloud.py",
     "build": "npm run build:frontend && npm run build:backend",
     "build:frontend": "npm --prefix frontend run build",
     "build:backend": "cd backend && cargo build --release --locked",

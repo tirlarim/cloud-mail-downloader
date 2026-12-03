@@ -51,7 +51,7 @@ async fn main() -> Result<()> {
     let executable =
         PathBuf::from(std::env::var_os("CLOUDMAIL_ARIA2").unwrap_or_else(|| "aria2c".into()));
     let engine = Engine::launch_guarded(&executable, &data).await?;
-    let provider = Provider::new()?;
+    let provider = provider()?;
     let concurrency = match std::env::var("CLOUDMAIL_CONCURRENT_DOWNLOADS") {
         Ok(value) => {
             let limit = value.parse::<usize>()?;
@@ -121,4 +121,20 @@ async fn main() -> Result<()> {
         server.await??;
     }
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn provider() -> Result<Provider> {
+    match std::env::var("CLOUDMAIL_MOCK_API") {
+        Ok(root) => {
+            tracing::warn!(%root, "Using the mock Mail.ru API");
+            Provider::with_loopback_mock(&root)
+        }
+        Err(_) => Provider::new(),
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn provider() -> Result<Provider> {
+    Provider::new()
 }

@@ -26,6 +26,16 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api` requests to `http://127.0.0.1:3040`.
 
+### Mock downloads
+
+To preview the interface without Mail.ru, start the backend against a local mock instead of `npm run dev:backend`:
+
+```sh
+npm run dev:mock
+```
+
+It serves generated files on a loopback port with different speed patterns and keeps its queue in `backend/data-mock/`. Add links such as `https://cloud.mail.ru/public/mock/noisy`; the command prints all patterns (`steady`, `noisy`, `bursty`, `wave`, `slow`, `stall`). Append a size in MiB and an optional label to add more files, for example `mock/wave-256-a`. The default size is 1024 MiB. When the command stops, it deletes the files that mock downloads wrote and the mock queue; pass `--keep` to keep them (`npm run dev:mock -- --keep`). The mock works only in debug builds.
+
 Stop the development backend before starting the built application on the same port.
 
 ## Checks and builds

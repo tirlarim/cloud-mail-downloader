@@ -48,6 +48,18 @@ pub struct Provider {
     client: Client,
     range_client: Client,
     root: String,
+    loopback_sources: bool,
+}
+
+fn loopback_url(url: &Url) -> bool {
+    url.scheme() == "http"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        }
 }
 
 fn allowed_download_url(url: &Url) -> bool {
@@ -83,6 +95,20 @@ impl Provider {
                 }))
                 .build()?,
             root: root.into(),
+            loopback_sources: false,
+        })
+    }
+    /// Development builds only: use a loopback mock of the Mail.ru API that
+    /// also serves the file data.
+    #[cfg(debug_assertions)]
+    pub fn with_loopback_mock(root: &str) -> Result<Self> {
+        ensure!(
+            loopback_url(&Url::parse(root)?),
+            "The mock Mail.ru API must use http on a loopback address"
+        );
+        Ok(Self {
+            loopback_sources: true,
+            ..Self::with_root(root)?
         })
     }
     async fn get(&self, endpoint: &str, params: &[(&str, &str)]) -> Result<Value> {
@@ -141,7 +167,7 @@ impl Provider {
                 .context("Mail.ru did not provide a download server")?;
             let mut url = Url::parse(raw)?;
             ensure!(
-                allowed_download_url(&url),
+                allowed_download_url(&url) || (self.loopback_sources && loopback_url(&url)),
                 "Mail.ru returned an unsupported download server"
             );
             url.set_path(&format!(
@@ -300,6 +326,20 @@ mod tests {
             "https://cloclo1.cloud.mail.ru:8443/file",
         ] {
             assert!(!allowed_download_url(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
+    #[test]
+    fn mock_sources_must_be_plain_http_on_loopback() {
+        for url in ["http://127.0.0.1:3041/get", "http://[::1]:3041/get"] {
+            assert!(loopback_url(&Url::parse(url).unwrap()), "{url}");
+        }
+        for url in [
+            "https://127.0.0.1:3041/get",
+            "http://localhost:3041/get",
+            "http://192.168.1.2:3041/get",
+            "http://user@127.0.0.1:3041/get",
+        ] {
+            assert!(!loopback_url(&Url::parse(url).unwrap()), "{url}");
         }
     }
     #[test]
