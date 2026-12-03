@@ -8,6 +8,10 @@ const FLUSH_TOLERANCE_MS: u64 = 100;
 // Clients reveal samples with a playback delay of up to 1.5 s, so return enough
 // history for the delayed left edge.
 const PLAYBACK_HISTORY_MS: u64 = 2_000;
+// A delayed tick is followed at once by the next one. A few milliseconds are too
+// short to measure a rate: progress gathered while the service was busy would
+// read as a huge peak. Count such bytes in the next regular measurement instead.
+const MIN_RECORD_SPAN_MS: u64 = 250;
 
 pub fn period(value: &str) -> Option<(u64, u64)> {
     match value {
@@ -237,7 +241,7 @@ impl Stats {
         }
     }
     pub fn record(&mut self, now: u64, jobs: &[Download]) {
-        if now <= self.last {
+        if now < self.last + MIN_RECORD_SPAN_MS {
             return;
         }
         let available = now - self.last <= 1500;
@@ -450,6 +454,21 @@ mod tests {
         assert!(resumed.points.iter().all(|point| point.time > frozen.end));
     }
 
+    #[test]
+    fn bunched_ticks_wait_for_a_measurable_span() {
+        let mut stats = Stats::new(1000);
+        stats.record(1500, &[]);
+        // A delayed tick fires again almost immediately.
+        stats.record(1505, &[]);
+        assert_eq!(stats.total("1m", None, 160, true).unwrap().end, 1500);
+        stats.record(2000, &[]);
+        let snapshot = stats.total("1m", None, 160, true).unwrap();
+        assert_eq!(snapshot.end, 2000);
+        assert_eq!(
+            snapshot.points.last().unwrap().time - snapshot.points.last().unwrap().start,
+            500
+        );
+    }
     #[test]
     fn rolling_idle_history_distinguishes_zero_speed_from_missing_measurements() {
         let mut stats = Stats::new(1000);
