@@ -74,7 +74,9 @@ test("incremental updates keep a sample behind the animated left edge", () => {
   const history = new SpeedHistory()
   const duration = speedPeriods["1m"].seconds * 1000
   const interval = liveSampleIntervalMs
-  const firstTime = origin - interval
+  // The server returns history behind the window for the delayed left edge.
+  const historyMs = chartPlaybackDelayMs + interval
+  const firstTime = origin - historyMs
   const initialEnd = origin + duration
   const point = (time: number) => ({
     start: time - interval,
@@ -87,8 +89,9 @@ test("incremental updates keep a sample behind the animated left edge", () => {
       origin: firstTime - interval,
       end: initialEnd,
       cursor: initialEnd - interval,
-      points: Array.from({ length: duration / interval + 2 }, (_, index) =>
-        point(firstTime + index * interval)
+      points: Array.from(
+        { length: (duration + historyMs) / interval + 1 },
+        (_, index) => point(firstTime + index * interval)
       ),
     })
   )

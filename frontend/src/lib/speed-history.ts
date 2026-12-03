@@ -33,8 +33,10 @@ export type SpeedView = {
   origin?: number
 }
 export const liveSampleIntervalMs = 500
-// Allow one history request and one server sample to arrive before revealing it.
-export const chartPlaybackDelayMs = liveSampleIntervalMs * 2
+// A sample can be one server tick old when fetched, and the next fetch starts one
+// polling pause after the previous response. Keep another interval for request
+// and render time so the live edge does not stall and then jump.
+export const chartPlaybackDelayMs = liveSampleIntervalMs * 3
 const periods = Object.keys(speedPeriods) as SpeedPeriod[]
 
 export class SpeedHistory {

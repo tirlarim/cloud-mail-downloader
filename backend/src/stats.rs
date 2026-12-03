@@ -3,6 +3,11 @@ use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 
 pub(crate) const PERIODS: [&str; 7] = ["1m", "5m", "30m", "3h", "6h", "12h", "24h"];
+// Less than half of the 500 ms sampling tick, so a bucket never closes a tick early.
+const FLUSH_TOLERANCE_MS: u64 = 100;
+// Clients reveal samples with a playback delay of up to 1.5 s, so return enough
+// history for the delayed left edge.
+const PLAYBACK_HISTORY_MS: u64 = 2_000;
 
 pub fn period(value: &str) -> Option<(u64, u64)> {
     match value {
@@ -149,11 +154,14 @@ impl Series {
         self.max = self.max.max(rate);
         self.last = now;
         self.set_active(active);
-        if now - self.start >= self.interval {
+        // Sampling ticks arrive a few milliseconds early or late. Without slack,
+        // a 499 ms tick leaves a provisional tail and then a double-length bucket.
+        if now - self.start + FLUSH_TOLERANCE_MS >= self.interval {
             self.flush();
         }
         while self.points.len() > 2
-            && self.points[1].time < now.saturating_sub(self.window + self.interval)
+            && self.points[1].time
+                < now.saturating_sub(self.window + PLAYBACK_HISTORY_MS + self.interval)
         {
             self.points.pop_front();
         }
@@ -161,7 +169,7 @@ impl Series {
     fn read(&self, since: Option<u64>, max_points: usize, include_idle: bool) -> Snapshot {
         let rolling = self.active || include_idle;
         let end = if rolling { self.last } else { self.paused_at };
-        let start = end.saturating_sub(self.window);
+        let start = end.saturating_sub(self.window + PLAYBACK_HISTORY_MS);
         let since = since.filter(|&time| time <= end);
         // Keep the stopped viewport independent of the rolling idle samples.
         let stored = if rolling {
@@ -174,6 +182,9 @@ impl Series {
         let step = self.window.div_ceil(max_points).div_ceil(self.interval) * self.interval;
         let pending = (rolling && self.last > self.start).then(|| self.pending());
         let mut points: Vec<Point> = Vec::new();
+        // Stored samples already have the requested resolution. Bucketing their
+        // jittered start times again would merge random neighbours.
+        let aggregate = step > self.interval;
         let mut key = None;
         for point in stored.iter().skip(index).chain(pending.iter()) {
             if point.time > end || since.is_some_and(|time| point.time <= time) {
@@ -181,7 +192,7 @@ impl Series {
             }
             let bucket = point.start / step;
             // Keep the initial missing marker separate from measured buckets.
-            if key == Some(bucket) && point.start != point.time {
+            if aggregate && key == Some(bucket) && point.start != point.time {
                 points.last_mut().unwrap().merge(point);
             } else {
                 points.push(point.clone());
@@ -313,6 +324,23 @@ mod tests {
         );
     }
     #[test]
+    fn jittered_ticks_keep_regular_buckets_without_a_provisional_tail() {
+        let mut series = Series::new(1000, 60_000, 500);
+        let mut time = 1000;
+        for (index, delta) in [499, 501, 498, 502, 499, 500, 501].into_iter().enumerate() {
+            time += delta;
+            series.record(time, 500, true, true);
+            let snapshot = series.read(None, 160, false);
+            assert_eq!(snapshot.points.len(), index + 2);
+            assert_eq!(snapshot.points.last().unwrap().time, time);
+            assert!(
+                snapshot.points[1..]
+                    .iter()
+                    .all(|point| (498..=502).contains(&(point.time - point.start)))
+            );
+        }
+    }
+    #[test]
     fn pauses_freeze_the_window_but_active_zero_speed_keeps_running() {
         let mut series = Series::new(0, 60_000, 500);
         series.record(500, 0, true, true);
@@ -411,8 +439,8 @@ mod tests {
         assert_eq!(live_idle.end, 600_000);
         assert!(!live_idle.active);
         assert_eq!(live_idle.points.last().unwrap().bytes_per_second, Some(0.0));
-        assert!(series.points.len() <= 123);
-        assert!(series.paused_points.len() <= 123);
+        assert!(series.points.len() <= 127);
+        assert!(series.paused_points.len() <= 127);
 
         series.record(600_500, 500, true, true);
         let resumed = series.read(None, 160, false);
