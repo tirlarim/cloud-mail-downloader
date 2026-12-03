@@ -68,21 +68,35 @@ final class DownloadManager: @unchecked Sendable {
     }
 
     func fetch(_ path: String) throws -> Data {
+        try request(path)
+    }
+
+    func send(_ path: String, json: [String: String]) throws {
+        _ = try request(path, method: "POST", body: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private func request(_ path: String, method: String = "GET", body: Data? = nil) throws -> Data {
         guard let address else { throw LauncherError.failed("The download manager has not started.") }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
         configuration.timeoutIntervalForRequest = 2
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: address.appendingPathComponent(path))
+        request.httpMethod = method
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         let semaphore = DispatchSemaphore(value: 0)
         var received: Data?
-        let request = session.dataTask(with: address.appendingPathComponent(path)) { data, response, _ in
+        let task = session.dataTask(with: request) { data, response, _ in
             if let response = response as? HTTPURLResponse, response.statusCode == 200 { received = data }
             semaphore.signal()
         }
-        request.resume()
+        task.resume()
         guard semaphore.wait(timeout: .now() + 3) == .success, let received else {
-            request.cancel()
+            task.cancel()
             throw LauncherError.failed("The download manager is not responding.")
         }
         return received
@@ -168,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var window: NSWindow?
     private var quitting = false
     private var updater: SPUUpdater?
+    private var finderProgress: FinderProgress?
     private let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Cloud Mail Downloader/Web", isDirectory: true)
     private let logs = FileManager.default.homeDirectoryForCurrentUser
@@ -238,9 +253,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     self.openButton.isEnabled = true
                     manager.process?.terminationHandler = { _ in
                         DispatchQueue.main.async {
+                            self.finderProgress?.stop()
                             if !self.quitting { self.showFailure("The download manager stopped. Reopen the app to continue your downloads.") }
                         }
                     }
+                    let finderProgress = FinderProgress(manager: manager)
+                    finderProgress.start()
+                    self.finderProgress = finderProgress
                     self.openDownloads()
                 }
             } catch {
@@ -292,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
         quitting = true
+        finderProgress?.stop()
         status.stringValue = "Stopping downloads and saving progress…"
         openButton.isEnabled = false
         let manager = self.manager

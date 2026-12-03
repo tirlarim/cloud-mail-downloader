@@ -220,7 +220,8 @@ def main():
             '-target', arch + '-apple-macos12.7', '-file-prefix-map', str(ROOT) + '=.',
             '-file-prefix-map', str(Path.home()) + '=/build-home',
             '-F', sparkle, '-framework', 'Sparkle', '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
-            SOURCES / 'Launcher.swift', SOURCES / 'Updater.swift', '-o', BUILD / ('launcher-' + arch))
+            SOURCES / 'Launcher.swift', SOURCES / 'Updater.swift',
+            SOURCES / 'FinderProgress.swift', '-o', BUILD / ('launcher-' + arch))
 
     app = BUILD / 'universal/Cloud Mail Downloader.app'
     if app.exists():
