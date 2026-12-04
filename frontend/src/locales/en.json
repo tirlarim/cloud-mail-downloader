@@ -199,6 +199,7 @@
   "error.checksumRetry": "Checksum mismatch. Retrying download ({attempt}/{max}).",
   "error.checksumExhausted": "Checksum mismatch after 3 attempts. Retry to download again.",
   "error.sourceChanged": "Source content changed; partial data has been preserved. Start a new download in another folder",
+  "error.engineRestarted": "The download engine restarted. Resuming the download.",
   "error.transferFailed": "Transfer failed",
   "error.publicLink": "Enter a public Mail.ru Cloud link",
   "error.singleFile": "Enter a link to a single public file",

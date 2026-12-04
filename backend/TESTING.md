@@ -18,6 +18,7 @@ The Rust integration tests need `aria2c` on PATH and Python 3. They create tempo
 
 - Mail.ru checksum vectors, including empty files and boundary sizes.
 - Bounded HTTP ranges, multiple connections, pause/resume and service restart.
+- aria2 crashes and hangs during a transfer, pausing after a crash and the restart limit.
 - Connection loss, conflicting destination files and verified publication.
 - Publication on exFAT and FAT volumes without hard links, including restarts
   after the name is reserved or the file is moved.

@@ -24,6 +24,9 @@ backend. `npm run build` creates production assets; set `CLOUDMAIL_WEB_DIR` to t
   connections per file. The actual connection count depends on file size and the server.
 - The queue persists across restarts. After a restart, unfinished active jobs
   become **Paused** and must be resumed manually.
+- If aria2 crashes or stops responding, the service stops that process, starts
+  a new one and resumes the affected transfers from their partial data after a
+  short delay. After five such restarts within ten minutes, the service stops.
 - Source metadata is checked again before every start/resume. A changed name,
   size or checksum stops the job while preserving its partial data. Expired
   download URLs are refreshed automatically.

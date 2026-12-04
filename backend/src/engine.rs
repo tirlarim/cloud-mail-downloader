@@ -3,7 +3,10 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::Client;
 use serde_json::{Value, json};
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tokio::process::{Child, Command};
 
 pub struct Engine {
@@ -11,6 +14,9 @@ pub struct Engine {
     client: Client,
     endpoint: String,
     secret: String,
+    executable: PathBuf,
+    /// Directory holding the aria2 process record, when one is kept.
+    runtime: Option<PathBuf>,
 }
 pub fn xml(value: &str) -> String {
     value
@@ -56,11 +62,12 @@ impl Engine {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
-        let engine = Self::launch(executable).await?;
+        let mut engine = Self::launch(executable).await?;
         std::fs::write(
             record,
             engine.child.id().context("aria2 exited")?.to_string(),
         )?;
+        engine.runtime = Some(runtime.to_owned());
         Ok(engine)
     }
     pub async fn launch(executable: &Path) -> Result<Self> {
@@ -103,6 +110,8 @@ impl Engine {
                 client,
                 endpoint: format!("http://127.0.0.1:{port}/jsonrpc"),
                 secret,
+                executable: executable.to_owned(),
+                runtime: None,
             };
             for _ in 0..30 {
                 if engine.rpc("getVersion", vec![]).await.is_ok() {
@@ -192,6 +201,23 @@ impl Engine {
             );
         }
         self.rpc("removeDownloadResult", vec![json!(gid)]).await?;
+        Ok(())
+    }
+    pub fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+    /// Replaces a crashed or unresponsive aria2 process. The old process is
+    /// killed and reaped first, so no previous writer can touch partial data.
+    /// Downloads must be added again; aria2 resumes them from their control files.
+    pub async fn restart(&mut self) -> Result<()> {
+        let _ = self.child.start_kill();
+        tokio::time::timeout(Duration::from_secs(10), self.child.wait())
+            .await
+            .context("The previous aria2 process did not stop")??;
+        *self = match &self.runtime {
+            Some(runtime) => Self::launch_guarded(&self.executable, runtime).await?,
+            None => Self::launch(&self.executable).await?,
+        };
         Ok(())
     }
     pub async fn shutdown(&mut self) {

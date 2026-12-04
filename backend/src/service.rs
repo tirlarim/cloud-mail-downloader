@@ -33,6 +33,10 @@ pub struct Add {
     pub connections: Option<u32>,
 }
 const MAX_CHECKSUM_RETRIES: u32 = 2;
+/// aria2 restarts allowed within the window before the service stops.
+const MAX_ENGINE_RESTARTS: usize = 5;
+const ENGINE_RESTART_WINDOW_MS: u64 = 10 * 60 * 1000;
+const ENGINE_RESTARTED: &str = "The download engine restarted. Resuming the download.";
 async fn refresh_completed_file(job: &mut Download) {
     if job.status != Status::Completed {
         return;
@@ -133,6 +137,7 @@ impl Service {
             running: HashMap::new(),
             settings,
             max_active_override,
+            engine_restarts: Vec::new(),
         };
         Ok((service, tokio::spawn(coordinator.run(rx))))
     }
@@ -164,6 +169,8 @@ struct Coordinator {
     running: HashMap<String, Running>,
     settings: Arc<RwLock<Settings>>,
     max_active_override: Option<usize>,
+    /// When aria2 was last restarted, within the restart window.
+    engine_restarts: Vec<u64>,
 }
 impl Coordinator {
     async fn run(mut self, mut rx: mpsc::Receiver<Request>) -> Result<()> {
@@ -222,10 +229,10 @@ impl Coordinator {
                     task.abort();
                     let _ = task.await;
                 }
-                Running::Transfer { gid, .. } => {
-                    if let Err(error) = self.engine.discard(&gid).await {
+                Running::Transfer { gid, last } => {
+                    if let Err(error) = self.release(&gid).await {
                         self.running
-                            .insert(id.into(), Running::Transfer { gid, last: 0 });
+                            .insert(id.into(), Running::Transfer { gid, last });
                         return Err(error);
                     }
                 }
@@ -241,6 +248,53 @@ impl Coordinator {
             }
         }
         Ok(())
+    }
+    /// Removes a download from aria2. If aria2 cannot confirm that, it is
+    /// restarted, which also stops the writer.
+    async fn release(&mut self, gid: &str) -> Result<()> {
+        if let Err(error) = self.engine.discard(gid).await {
+            self.restart_engine(error.context("aria2 did not release a download"))
+                .await?;
+        }
+        Ok(())
+    }
+    /// Replaces a crashed or unresponsive aria2 and schedules its transfers to
+    /// resume from their partial data. Stops the service if aria2 keeps failing.
+    async fn restart_engine(&mut self, error: anyhow::Error) -> Result<()> {
+        let at = now();
+        self.engine_restarts
+            .retain(|time| at.saturating_sub(*time) < ENGINE_RESTART_WINDOW_MS);
+        if self.engine_restarts.len() >= MAX_ENGINE_RESTARTS {
+            return Err(error.context("aria2 failed repeatedly; stopping downloads"));
+        }
+        self.engine_restarts.push(at);
+        tracing::warn!(error = format!("{error:#}"), "Restarting aria2");
+        self.engine
+            .restart()
+            .await
+            .context("Cannot restart aria2")?;
+        let transfers: Vec<String> = self
+            .running
+            .iter()
+            .filter(|(_, running)| matches!(running, Running::Transfer { .. }))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in transfers {
+            self.running.remove(&id);
+            let i = self.index(&id)?;
+            self.resume_after_restart(i).await?;
+        }
+        Ok(())
+    }
+    async fn resume_after_restart(&mut self, i: usize) -> Result<()> {
+        let delay = 2000 * self.engine_restarts.len() as u64;
+        let job = &mut self.jobs[i];
+        job.status = Status::RetryWaiting;
+        job.error = Some(ENGINE_RESTARTED.into());
+        job.retry_at = Some(now() + delay);
+        job.bytes_per_second = 0;
+        job.parallel_connections = 0;
+        self.store.save(job).await
     }
     async fn handle(&mut self, command: Command) -> Result<()> {
         match command {
@@ -545,12 +599,14 @@ impl Coordinator {
                                     self.jobs[i].error = None;
                                     self.running.insert(id, Running::Transfer { gid, last: 0 });
                                 }
-                                // An uncertain add could have created a writer. End the service;
-                                // kill_on_drop stops aria2 before launchd can start a replacement.
+                                // An uncertain add could have created a writer. Restarting
+                                // aria2 stops it before the download is added again.
                                 Err(e) => {
-                                    return Err(e.context(
-                                        "Uncertain aria2 add; service must stop before retry",
-                                    ));
+                                    self.restart_engine(
+                                        e.context("aria2 did not confirm a new download"),
+                                    )
+                                    .await?;
+                                    self.resume_after_restart(i).await?;
                                 }
                             }
                         }
@@ -567,8 +623,10 @@ impl Coordinator {
                     let snapshot = match self.engine.snapshot(&gid).await {
                         Ok(s) => s,
                         Err(e) => {
-                            self.running.insert(id, Running::Transfer { gid, last });
-                            return Err(e.context("aria2 is unresponsive"));
+                            self.restart_engine(e.context("aria2 is unresponsive"))
+                                .await?;
+                            self.resume_after_restart(i).await?;
+                            continue;
                         }
                     };
                     let length = snapshot["completedLength"]
@@ -601,12 +659,12 @@ impl Coordinator {
                     job.active_seconds += 0.5;
                     match snapshot["status"].as_str() {
                         Some("complete") => {
-                            self.engine.discard(&gid).await?;
+                            self.release(&gid).await?;
                             self.store.save(&self.jobs[i]).await?;
                             self.verify(i);
                         }
                         Some("error" | "removed") => {
-                            self.engine.discard(&gid).await?;
+                            self.release(&gid).await?;
                             let code = snapshot["errorCode"].as_str().unwrap_or("0");
                             let error = format!(
                                 "aria2 {code}: {}",
@@ -755,6 +813,7 @@ mod tests {
             running: HashMap::new(),
             settings: Default::default(),
             max_active_override: None,
+            engine_restarts: Vec::new(),
         };
         for (index, connections) in [None, None, Some(7)]
             .into_iter()
@@ -895,6 +954,7 @@ mod tests {
             running: HashMap::new(),
             settings: Default::default(),
             max_active_override: Some(0),
+            engine_restarts: Vec::new(),
         };
         coordinator.verified(0).await?;
         let redownload = || Command::Action(fixture.job.id.clone(), "redownload".into());
@@ -1049,6 +1109,7 @@ mod tests {
             running: HashMap::new(),
             settings: Default::default(),
             max_active_override: Some(0),
+            engine_restarts: Vec::new(),
         };
         let cancel = CancellationToken::new();
         let progress = Arc::new(AtomicU64::new(0));
@@ -1114,6 +1175,7 @@ mod tests {
             running: HashMap::new(),
             settings: Default::default(),
             max_active_override: Some(0),
+            engine_restarts: Vec::new(),
         };
         coordinator.verify(0);
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -1169,7 +1231,155 @@ mod tests {
             running: HashMap::new(),
             settings: Default::default(),
             max_active_override: Some(0),
+            engine_restarts: Vec::new(),
         }
+    }
+
+    /// The slow loopback Range server used by the engine lifecycle tests.
+    struct RangeServer {
+        child: std::process::Child,
+        url: String,
+        hash: String,
+        size: u64,
+    }
+    impl RangeServer {
+        fn start(size: u64, delay: f64) -> Result<Self> {
+            use std::io::BufRead;
+            let mut child = std::process::Command::new("python3")
+                .args(["tests/range_fixture.py", "--size", &size.to_string()])
+                .args(["--delay", &delay.to_string()])
+                .stdout(std::process::Stdio::piped())
+                .spawn()?;
+            let mut line = String::new();
+            std::io::BufReader::new(child.stdout.take().context("fixture stdout")?)
+                .read_line(&mut line)?;
+            let value: serde_json::Value = serde_json::from_str(&line)?;
+            Ok(Self {
+                child,
+                url: value["url"].as_str().context("url")?.into(),
+                hash: value["mailru"].as_str().context("hash")?.into(),
+                size,
+            })
+        }
+    }
+    impl Drop for RangeServer {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+    fn resolve_with(coordinator: &mut Coordinator, sources: Vec<String>) {
+        coordinator.jobs[0].status = Status::Resolving;
+        coordinator.running.insert(
+            coordinator.jobs[0].id.clone(),
+            Running::Resolving(tokio::spawn(async move { Ok(sources) })),
+        );
+    }
+    async fn tick_until(
+        coordinator: &mut Coordinator,
+        done: impl Fn(&Download) -> bool,
+    ) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !done(&coordinator.jobs[0]) {
+                coordinator.tick().await?;
+                ensure!(
+                    coordinator.jobs[0].status != Status::Failed,
+                    "{:?}",
+                    coordinator.jobs[0].error
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await?
+    }
+
+    #[tokio::test]
+    async fn transfers_resume_after_aria2_crashes_or_hangs_and_restarts_are_bounded() -> Result<()>
+    {
+        let server = RangeServer::start(6 * 1024 * 1024 + 5, 0.15)?;
+        let fixture = recovery::tests::Fixture::start(Vec::new(), &[]).await?;
+        let mut job = fixture.job.clone();
+        reset_progress(&mut job);
+        job.id = "engine-restart".into();
+        job.failure = None;
+        job.remote.name = "engine.bin".into();
+        job.remote.total_bytes = server.size;
+        job.remote.checksum = server.hash.clone();
+        job.save_path = fixture
+            .root
+            .path()
+            .join("engine.bin")
+            .to_string_lossy()
+            .into();
+        files::create_workspace(&job)?;
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut coordinator =
+            coordinator(job.clone(), store.clone(), engine, fixture.provider.clone());
+        let sources = vec![format!("{}/file", server.url)];
+        let kill = |pid: Option<u32>, signal| -> Result<()> {
+            let pid = pid.context("aria2 exited")? as libc::pid_t;
+            ensure!(unsafe { libc::kill(pid, signal) } == 0, "kill failed");
+            Ok(())
+        };
+
+        // A crash during a transfer restarts aria2 and keeps the partial data.
+        resolve_with(&mut coordinator, sources.clone());
+        tick_until(&mut coordinator, |job| job.downloaded_bytes >= 2_500_000).await?;
+        let crashed = coordinator.engine.pid();
+        kill(crashed, libc::SIGKILL)?;
+        tick_until(&mut coordinator, |job| job.status == Status::RetryWaiting).await?;
+        assert_ne!(coordinator.engine.pid(), crashed);
+        assert_eq!(coordinator.jobs[0].error.as_deref(), Some(ENGINE_RESTARTED));
+        assert!(coordinator.jobs[0].retry_at.is_some());
+        assert!(coordinator.running.is_empty());
+        assert_eq!(store.load().await?[0].status, Status::RetryWaiting);
+
+        // The next transfer continues from the saved segment map.
+        resolve_with(&mut coordinator, sources.clone());
+        tick_until(&mut coordinator, |job| job.status == Status::Downloading).await?;
+        assert!(coordinator.jobs[0].downloaded_bytes > 0);
+        assert!(coordinator.jobs[0].error.is_none());
+
+        // Pausing still works when aria2 has died since the last update.
+        let crashed = coordinator.engine.pid();
+        kill(crashed, libc::SIGKILL)?;
+        coordinator
+            .handle(Command::Action(job.id.clone(), "pause".into()))
+            .await?;
+        assert_eq!(coordinator.jobs[0].status, Status::Paused);
+        assert_ne!(coordinator.engine.pid(), crashed);
+
+        resolve_with(&mut coordinator, sources);
+        tick_until(&mut coordinator, |job| job.status == Status::Completed).await?;
+        assert_eq!(std::fs::metadata(&job.save_path)?.len(), server.size);
+        assert!(coordinator.jobs[0].verified_at.is_some());
+        assert!(!files::workspace(&job).exists());
+
+        // A hung process is replaced too.
+        let hung = coordinator.engine.pid();
+        kill(hung, libc::SIGSTOP)?;
+        coordinator.restart_engine(anyhow::anyhow!("hung")).await?;
+        assert_ne!(coordinator.engine.pid(), hung);
+        assert!(coordinator.engine.rpc("getVersion", vec![]).await.is_ok());
+
+        // Repeated failures within the window stop the service.
+        assert_eq!(coordinator.engine_restarts.len(), 3);
+        for _ in 0..2 {
+            coordinator.restart_engine(anyhow::anyhow!("crash")).await?;
+        }
+        assert!(
+            coordinator
+                .restart_engine(anyhow::anyhow!("crash"))
+                .await
+                .is_err()
+        );
+        coordinator.engine.shutdown().await;
+        Ok(())
     }
 
     #[tokio::test]
@@ -1416,6 +1626,7 @@ mod tests {
             // Prepared sources below bypass the public provider; no internet.
             settings: Default::default(),
             max_active_override: Some(0),
+            engine_restarts: Vec::new(),
         };
         coordinator.verify(0);
         tokio::time::timeout(Duration::from_secs(5), async {
