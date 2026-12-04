@@ -51,8 +51,8 @@ fn equal_prefix(left: &[u8], right: &[u8]) -> usize {
 
 fn constant(bytes: &[u8], value: u8) -> bool {
     let word = [value; ANCHOR];
-    let mut chunks = bytes.chunks_exact(ANCHOR);
-    chunks.all(|chunk| chunk == word) && chunks.remainder().iter().all(|&b| b == value)
+    let (chunks, remainder) = bytes.as_chunks::<ANCHOR>();
+    chunks.iter().all(|chunk| *chunk == word) && remainder.iter().all(|&b| b == value)
 }
 
 impl Candidates {
