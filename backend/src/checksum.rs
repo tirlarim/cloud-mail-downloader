@@ -35,7 +35,7 @@ pub fn verify(
         tracing::warn!(expected, actual = %digest, "Checksum mismatch");
     }
     ensure!(digest.eq_ignore_ascii_case(expected), "Checksum mismatch.");
-    file.sync_all()?;
+    crate::files::sync(&file)?;
     Ok(())
 }
 

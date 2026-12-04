@@ -498,6 +498,12 @@ impl Coordinator {
                         self.running.insert(id, Running::Resolving(task));
                         continue;
                     }
+                    // A restart can interrupt a rename-based publication after the
+                    // verified data moved. Complete it without the source.
+                    if matches!(files::published_by_rename(&self.jobs[i]), Ok(true)) {
+                        self.verified(i).await?;
+                        continue;
+                    }
                     match task.await? {
                         Ok(sources) => {
                             if let Err(e) = files::check_workspace(&self.jobs[i]) {
@@ -1149,6 +1155,223 @@ mod tests {
         assert!(!coordinator.jobs[0].restart_required);
         assert!(coordinator.jobs[0].failure.is_none());
         coordinator.engine.shutdown().await;
+        Ok(())
+    }
+
+    fn coordinator(job: Download, store: Store, engine: Engine, provider: Provider) -> Coordinator {
+        Coordinator {
+            view: Arc::new(RwLock::new(vec![job.clone()])),
+            stats: Arc::new(RwLock::new(Stats::new(now()))),
+            jobs: vec![job],
+            store,
+            engine,
+            provider,
+            running: HashMap::new(),
+            settings: Default::default(),
+            max_active_override: Some(0),
+        }
+    }
+
+    #[tokio::test]
+    async fn rename_publication_resumes_after_interruptions_and_keeps_other_files() -> Result<()> {
+        let original = recovery::tests::random_data(64 * 1024 + 7);
+        let fixture = recovery::tests::Fixture::start(original.clone(), &original).await?;
+        let job = fixture.job.clone();
+        let destination = PathBuf::from(&job.save_path);
+        let record = files::workspace(&job).join("publish.json");
+        let token = || -> Result<String> {
+            let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&record)?)?;
+            Ok(value["token"].as_str().context("token")?.to_owned())
+        };
+
+        files::publish_by_rename(&job)?;
+        assert_eq!(std::fs::read(&destination)?, original);
+        assert!(!files::part(&job).exists());
+        assert!(files::published_by_rename(&job)?);
+        files::finalize(&job)?;
+        assert_eq!(std::fs::read(&destination)?, original);
+
+        // Interrupted after reserving the final name: only the reservation is replaced.
+        std::fs::rename(&destination, files::part(&job))?;
+        std::fs::write(&destination, token()?)?;
+        assert!(!files::published_by_rename(&job)?);
+        files::finalize(&job)?;
+        assert_eq!(std::fs::read(&destination)?, original);
+        assert!(!files::part(&job).exists());
+
+        // Another program's file, even one that looks like a reservation, is kept.
+        std::fs::rename(&destination, files::part(&job))?;
+        for foreign in [
+            b"keep me".to_vec(),
+            format!("cloud-mail-downloader reservation {} other\n", job.id).into_bytes(),
+        ] {
+            std::fs::write(&destination, &foreign)?;
+            assert!(files::finalize(&job).is_err());
+            assert!(files::cleanup_staging(&job).is_err());
+            assert_eq!(std::fs::read(&destination)?, foreign);
+            assert_eq!(std::fs::read(files::part(&job))?, original);
+        }
+        std::fs::remove_file(&destination)?;
+        // A wrong size after the move does not count as this download's file.
+        files::publish_by_rename(&job)?;
+        let mut short = job.clone();
+        short.remote.total_bytes += 1;
+        assert!(!files::published_by_rename(&short)?);
+        assert!(files::cleanup_staging(&short).is_err());
+
+        // A restart after the move completes the job without the source.
+        let store = Store::open(&fixture.root.path().join("jobs.sqlite")).await?;
+        let engine = Engine::launch(&PathBuf::from(
+            std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+        ))
+        .await?;
+        let mut resumed = job.clone();
+        resumed.status = Status::Resolving;
+        let mut coordinator = coordinator(resumed, store.clone(), engine, fixture.provider.clone());
+        coordinator.running.insert(
+            job.id.clone(),
+            Running::Resolving(tokio::spawn(async { bail!("Mail.ru is unavailable") })),
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while coordinator.jobs[0].status != Status::Completed {
+                coordinator.tick().await?;
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(std::fs::read(&destination)?, original);
+        assert!(!files::workspace(&job).exists());
+        assert_eq!(store.load().await?[0].status, Status::Completed);
+        coordinator.engine.shutdown().await;
+
+        // A fresh transfer drops the record of an earlier publication.
+        let mut other = job.clone();
+        other.id = "other-job".into();
+        other.save_path = fixture
+            .root
+            .path()
+            .join("other.bin")
+            .to_string_lossy()
+            .into();
+        other.restart_required = true;
+        files::create_workspace(&other)?;
+        std::fs::write(files::part(&other), b"stale")?;
+        std::fs::write(
+            files::workspace(&other).join("publish.json"),
+            br#"{"token":"x"}"#,
+        )?;
+        files::reset_corrupt_transfer(&other)?;
+        assert!(!files::workspace(&other).join("publish.json").exists());
+        Ok(())
+    }
+
+    /// A mounted disk image, detached on drop.
+    #[cfg(target_os = "macos")]
+    struct DiskImage {
+        mount: PathBuf,
+        _root: tempfile::TempDir,
+    }
+    #[cfg(target_os = "macos")]
+    impl DiskImage {
+        fn attach(filesystem: &str) -> Result<Self> {
+            let root = tempfile::tempdir()?;
+            let image = root.path().join("volume.dmg");
+            let mount = root.path().join("mount");
+            std::fs::create_dir(&mount)?;
+            let run = |args: &[&std::ffi::OsStr]| -> Result<()> {
+                let status = std::process::Command::new("/usr/bin/hdiutil")
+                    .args(args)
+                    .stdout(std::process::Stdio::null())
+                    .status()?;
+                ensure!(status.success(), "hdiutil failed: {args:?}");
+                Ok(())
+            };
+            run(&[
+                "create".as_ref(),
+                "-quiet".as_ref(),
+                "-size".as_ref(),
+                "40m".as_ref(),
+                "-fs".as_ref(),
+                filesystem.as_ref(),
+                "-volname".as_ref(),
+                "CMDTEST".as_ref(),
+                image.as_os_str(),
+            ])?;
+            run(&[
+                "attach".as_ref(),
+                "-quiet".as_ref(),
+                "-nobrowse".as_ref(),
+                "-mountpoint".as_ref(),
+                mount.as_os_str(),
+                image.as_os_str(),
+            ])?;
+            Ok(Self { mount, _root: root })
+        }
+    }
+    #[cfg(target_os = "macos")]
+    impl Drop for DiskImage {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("/usr/bin/hdiutil")
+                .args(["detach".as_ref(), "-force".as_ref(), self.mount.as_os_str()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn verified_downloads_are_published_on_volumes_without_hard_links() -> Result<()> {
+        let original = recovery::tests::random_data(2 * 1024 * 1024 + 123);
+        let fixture = recovery::tests::Fixture::start(original.clone(), &original).await?;
+        for filesystem in ["ExFAT", "MS-DOS"] {
+            let volume = DiskImage::attach(filesystem)?;
+            let probe = volume.mount.join("probe");
+            std::fs::write(&probe, b"x")?;
+            assert!(
+                std::fs::hard_link(&probe, volume.mount.join("alias")).is_err(),
+                "{filesystem} unexpectedly supports hard links"
+            );
+            std::fs::remove_file(&probe)?;
+
+            let mut job = fixture.job.clone();
+            reset_progress(&mut job);
+            job.status = Status::Resolving;
+            job.save_directory = volume.mount.to_string_lossy().into();
+            job.save_path = volume.mount.join(&job.remote.name).to_string_lossy().into();
+            files::create_workspace(&job)?;
+            let store =
+                Store::open(&fixture.root.path().join(format!("{filesystem}.sqlite"))).await?;
+            let engine = Engine::launch(&PathBuf::from(
+                std::env::var("CLOUDMAIL_ARIA2").unwrap_or_else(|_| "aria2c".into()),
+            ))
+            .await?;
+            let mut coordinator =
+                coordinator(job.clone(), store.clone(), engine, fixture.provider.clone());
+            let sources = fixture.sources.clone();
+            coordinator.running.insert(
+                job.id.clone(),
+                Running::Resolving(tokio::spawn(async move { Ok(sources) })),
+            );
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while coordinator.jobs[0].status != Status::Completed {
+                    coordinator.tick().await?;
+                    ensure!(
+                        coordinator.jobs[0].status != Status::Failed,
+                        "{filesystem}: {:?}",
+                        coordinator.jobs[0].error
+                    );
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+            .await??;
+            assert_eq!(std::fs::read(&job.save_path)?, original, "{filesystem}");
+            assert!(!files::workspace(&job).exists(), "{filesystem}");
+            assert!(coordinator.jobs[0].verified_at.is_some());
+            coordinator.engine.shutdown().await;
+        }
         Ok(())
     }
 

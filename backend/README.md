@@ -30,7 +30,10 @@ backend. `npm run build` creates production assets; set `CLOUDMAIL_WEB_DIR` to t
 - Incomplete files are stored in a sibling `<filename>.download` directory.
   The service checks the exact size and Mail.ru checksum before publishing a
   file at its final path. Existing files and unrelated directories are protected
-  from overwrites.
+  from overwrites. On volumes without hard links, such as exFAT, FAT and SMB
+  shares, the service first reserves the final name with a small marker file and
+  then renames the verified file over that reservation. A restart during this
+  step completes the publication without downloading the file again.
 - If the checksum differs, the service attempts [automatic repair](docs/recovery.md).
   If repair fails, it can download the file again up to twice. Pausing cancels
   a scheduled retry. After three failed transfers, **Retry** starts another cycle.

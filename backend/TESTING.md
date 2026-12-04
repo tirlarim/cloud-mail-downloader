@@ -12,13 +12,15 @@ npm run typecheck
 npm run build
 ```
 
-The Rust integration tests need `aria2c` on PATH and Python 3. They create temporary files and a loopback HTTP server.
+The Rust integration tests need `aria2c` on PATH and Python 3. They create temporary files and a loopback HTTP server. On macOS, one test also creates small exFAT and FAT disk images with `hdiutil`, mounts them without showing them in Finder and detaches them afterward.
 
 ## Coverage
 
 - Mail.ru checksum vectors, including empty files and boundary sizes.
 - Bounded HTTP ranges, multiple connections, pause/resume and service restart.
 - Connection loss, conflicting destination files and verified publication.
+- Publication on exFAT and FAT volumes without hard links, including restarts
+  after the name is reserved or the file is moved.
 - SQLite queue recovery and Host, Origin and JSON request guards.
 - Finder local-connection guards, stored-path selection, missing-file fallback
   and shell-free command arguments. Automated tests do not launch Finder.

@@ -516,7 +516,7 @@ fn apply(
         ensure!(!cancel.is_cancelled(), "Recovery paused");
         file.write_all_at(&patch.replacement, patch.start)?;
     }
-    file.sync_all()?;
+    crate::files::sync(file)?;
     for patch in patches {
         let mut actual = vec![0u8; patch.replacement.len()];
         file.read_exact_at(&mut actual, patch.start)?;
