@@ -8,7 +8,7 @@ This download is for {{ARCHITECTURE}} Macs running macOS 12.7 or newer. Rust, No
 
 If macOS blocks this build, first try opening the app, then open System Settings > Privacy & Security > Open Anyway. Follow Apple's instructions for apps without notarization at https://support.apple.com/en-us/102445.
 
-Keep the app running to continue downloads. Closing the browser tab or the app's window leaves downloads running. To stop, use Cloud Mail Downloader > Quit Cloud Mail Downloader. Previously active transfers can be resumed the next time you open the app.
+Keep the app running to continue downloads. Closing the browser tab or the app's window leaves downloads running. While files download, the app keeps your Mac from going to sleep when idle. Closing the lid still puts it to sleep. To stop, use Cloud Mail Downloader > Quit Cloud Mail Downloader. Previously active transfers can be resumed the next time you open the app.
 
 The queue and recovery backups are stored in:
 ~/Library/Application Support/Cloud Mail Downloader/Web/data

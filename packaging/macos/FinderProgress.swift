@@ -15,7 +15,8 @@ private struct FinderDownloadList: Decodable {
 
 /// Publishes file progress for active downloads. Finder draws it on each
 /// `<name>.download` workspace, as it does for Safari downloads, and its cancel
-/// button pauses the download so the partial data stays resumable.
+/// button pauses the download so the partial data stays resumable. While any
+/// download is in progress, the Mac does not go to sleep when idle.
 @MainActor
 final class FinderProgress {
     private static let visible: Set<String> = ["queued", "resolving", "downloading", "retry_waiting", "verifying", "repairing"]
@@ -23,6 +24,7 @@ final class FinderProgress {
     private let queue = DispatchQueue(label: "Finder progress")
     private var timer: DispatchSourceTimer?
     private var published: [String: (url: URL, progress: Progress)] = [:]
+    private let sleepPrevention = SleepPrevention()
 
     init(manager: DownloadManager) {
         self.manager = manager
@@ -47,6 +49,7 @@ final class FinderProgress {
         timer = nil
         for entry in published.values { entry.progress.unpublish() }
         published.removeAll()
+        sleepPrevention.update(active: false)
     }
 
     private func apply(_ downloads: [FinderDownload]) {
@@ -69,6 +72,7 @@ final class FinderProgress {
             entry.progress.unpublish()
             published.removeValue(forKey: id)
         }
+        sleepPrevention.update(active: !active.isEmpty)
     }
 
     private func update(_ progress: Progress, with download: FinderDownload) {

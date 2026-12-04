@@ -221,7 +221,7 @@ def main():
             '-file-prefix-map', str(Path.home()) + '=/build-home',
             '-F', sparkle, '-framework', 'Sparkle', '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
             SOURCES / 'Launcher.swift', SOURCES / 'Updater.swift',
-            SOURCES / 'FinderProgress.swift', '-o', BUILD / ('launcher-' + arch))
+            SOURCES / 'FinderProgress.swift', SOURCES / 'SleepPrevention.swift', '-o', BUILD / ('launcher-' + arch))
 
     app = BUILD / 'universal/Cloud Mail Downloader.app'
     if app.exists():
