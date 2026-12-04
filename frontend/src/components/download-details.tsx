@@ -90,7 +90,9 @@ function DownloadPath({
           body: JSON.stringify({ target }),
         })
       } else {
-        await navigator.clipboard.writeText(path.replaceAll(" ", "\\ "))
+        // Copy the path as shown, like Finder's Copy as Pathname, so it works in
+        // Go to Folder and file dialogs. Shell users can quote it.
+        await navigator.clipboard.writeText(path)
         setCopied(true)
       }
     } catch (error) {
